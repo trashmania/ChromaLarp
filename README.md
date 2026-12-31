@@ -1,3 +1,10 @@
+> ## ⚠️ ВНИМАНИЕ: ЭТО ОЧЕНЬ ПЛОХАЯ ШТУКА. ЛУЧШЕ НЕ СКАЧИВАТЬ
+>
+> **ChromaLarp — это рофляндный форк с фембоями, стимпанком, матом и сомнительными решениями.
+> Не скачивайте, не запускайте и не используйте его, если вы не понимаете, зачем вам это.
+> В установщике есть русский мат, шуточный арт и обязательное предупреждение «ЭТО ХУЙНЯ».
+> Всё, что вы делаете с этим проектом, — на ваш страх и риск. Мы предупредили.**
+
 # ChromaLarp
 
 **ChromaLarp** — неофициальный форк [Prism Launcher](https://github.com/PrismLauncher/PrismLauncher) / MultiMC для Minecraft.
@@ -35,6 +42,40 @@
 - Ярлыки в «Пуск» и на рабочем столе, запись в «Удалении программ», обработчик `chromalarp://`, ассоциации `.mrpack`/`.zip` через Open With.
 - Portable-сборка для Windows (`ChromaLarp-Windows.zip`) и установщик `ChromaLarp-Setup.exe` (собираются локально/в релизах).
 
+
+## Arch Linux — быстрая установка (приоритетная ветка)
+
+В ветке **`linux`** (приоритетная, default branch) есть скрипт `install-arch.sh`. Он:
+- проверит/доустановит зависимости сборки через `pacman` (нужен `sudo`);
+- склонирует ветку `linux` (или использует текущую папку репозитория, если скрипт запущен из неё);
+- соберёт ChromaLarp через CMake + Ninja в Release;
+- установит бинарник, desktop-файл, иконки, метаданные и jars в `/usr/local` (или в `CHROMALARP_PREFIX`).
+
+Запуск из склонированного репозитория:
+
+```bash
+git clone --branch linux https://github.com/trashmania/ChromaLarp.git
+cd ChromaLarp
+./install-arch.sh
+```
+
+Или одной командой (скрипт также приложен к релизу):
+
+```bash
+curl -fsSL https://github.com/trashmania/ChromaLarp/releases/download/v12.0.0/install-arch.sh -o install-arch.sh
+bash install-arch.sh
+```
+
+После установки запускайте `chromalarp` из терминала или через меню приложений.
+Для своей установки в домашний каталог: `CHROMALARP_PREFIX="$HOME/.local" ./install-arch.sh`.
+
+## Windows — установщик и portable
+
+- **Установщик:** `ChromaLarp-Setup.exe` из раздела **Releases** (или из папки `ChromaLarp-Installer/`). Кастомные страницы, выбор папки, ярлыки, ассоциации, отдельный uninstaller; данные хранятся в `%APPDATA%\ChromaLarp` (отдельно от PrismLauncher).
+- **Portable:** `ChromaLarp-Windows.zip` из **Releases** — распакуйте и запустите `chromalarp.exe` (рядом лежит `portable.txt`).
+- Установщик не подписан: SmartScreen может предупредить. Сборка проверялась под Wine, а не на всех версиях реальной Windows.
+
+
 ## Сборка из исходников
 
 Требования: CMake 3.25+, C++23-компилятор, Qt 6.8+ (Core, Gui, Widgets, Network, NetworkAuth, Concurrent, OpenGL, OpenGLWidgets, Xml, Test, при необходимости DBus), Java для запуска игр.
@@ -46,9 +87,9 @@ ctest --test-dir build --output-on-failure
 ```
 
 ### Ключи и внешние сервисы
-В исходниках **нет API-ключей Prism Launcher**. По умолчанию отключены:
-- вход через Microsoft (`Launcher_MSA_CLIENT_ID` пуст; обычный OAuth-вход использует loopback-редирект `http://127.0.0.1:<port>/`, поэтому для своего Azure-приложения зарегистрируйте loopback redirect URI и включите public client flows, если нужен ещё и вход по коду/QR);
-- CurseForge (`Launcher_CURSEFORGE_API_KEY` пуст);
+Для Microsoft-входа используется публичный client ID Prism Launcher (не секрет; можно заменить через `-DLauncher_MSA_CLIENT_ID=...`). Остальные ключи Prism Launcher не включены. По умолчанию отключены:
+- вход через Microsoft работает через публичный MSA client ID Prism Launcher и loopback-редирект `http://127.0.0.1:<port>/`; для полностью независимого форка замените `Launcher_MSA_CLIENT_ID` на свой Azure client ID и при необходимости включите public client flows для входа по коду/QR;
+- CurseForge (`Launcher_CURSEFORGE_API_KEY` пуст — нужен свой ключ);
 - загрузка скриншотов на Imgur (`Launcher_IMGUR_CLIENT_ID` пуст);
 - автообновление (`Launcher_UPDATER_GITHUB_REPO` пуст);
 - ссылки на вики/баг-трекер/сообщество/новости.
@@ -75,7 +116,7 @@ ctest --test-dir build --output-on-failure
 - **Установщик не подписан** — Windows SmartScreen может показать предупреждение. Тихая установка `setup.exe /S` не реализована (установка выполняется на кастомных страницах).
 - **Windows-тесты под Wine:** 23/24, тест `FileSystem` падает из-за отсутствия поддержки symlink API в Wine.
 - **Linux-пути:** на Linux используются `PrismLauncher` / `prismlauncher.cfg` для совместимости с существующими данными; на Windows — `ChromaLarp` / `chromalarp.cfg`.
-- **Онлайн-функции по умолчанию ограничены** (см. раздел про ключи): вход Microsoft, CurseForge и Imgur не работают без собственных ключей; обновления отключены. Для Microsoft-входа обычная кнопка открывает браузер и принимает callback на loopback (`http://127.0.0.1:<port>/`); QR/device-code остаётся запасным вариантом.
+- **Онлайн-функции по умолчанию ограничены** (см. раздел про ключи): Microsoft-вход работает, но CurseForge, Imgur и автообновление отключены без собственных ключей/настройки. Обычная кнопка Microsoft-входа открывает браузер и принимает callback на loopback (`http://127.0.0.1:<port>/`); QR/device-code остаётся запасным вариантом.
 - **mcdoctor.ai** — сторонний сервис: выбранный лог отправляется на внешний сайт; при недоступности/лимите открывается браузер с сайтом и лог в файловом менеджере. Не отправляйте туда логи, содержащие приватные данные.
 - **Внешние сервисы Prism Launcher** (метаданные, legacy FML, переводы) могут измениться или стать недоступны; для полностью автономной работы нужно своё зеркало.
 - **macOS-сборка не проверялась** и не входит в список поддерживаемых сборок.

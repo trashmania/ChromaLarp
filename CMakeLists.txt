@@ -272,11 +272,12 @@ endif()
 # breakage to thousands of users.
 # If you don't plan to use these features of this software, you can just remove these values.
 
-# ChromaLarp: no upstream Prism Launcher API keys are bundled.
-# Supply your own credentials here (or with -DLauncher_...=...) if you enable these
-# features; otherwise they remain disabled.
+# ChromaLarp: Microsoft login works out of the box with the public Prism Launcher
+# MSA client ID (an app identifier, not a secret). OAuth login uses a loopback
+# redirect (http://127.0.0.1:<port>/). For a fully independent fork, register your
+# own Microsoft Entra app and override this value with -DLauncher_MSA_CLIENT_ID=...
 # Microsoft Identity Platform: https://docs.microsoft.com/en-us/legal/microsoft-identity-platform/terms-of-use
-set(Launcher_MSA_CLIENT_ID "" CACHE STRING "Client ID you can get from Microsoft Identity Platform when you register an application")
+set(Launcher_MSA_CLIENT_ID "c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb" CACHE STRING "Client ID you can get from Microsoft Identity Platform when you register an application")
 
 # CurseForge 3rd party API terms:
 # https://support.curseforge.com/en/support/solutions/articles/9000207405-curse-forge-3rd-party-api-terms-and-conditions
