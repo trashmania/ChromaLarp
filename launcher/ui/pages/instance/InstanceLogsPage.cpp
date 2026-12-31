@@ -38,6 +38,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QSet>
 #include <QPushButton>
 #include <QTextDocument>
 #include <QTreeWidget>
@@ -210,6 +211,206 @@ struct CompressedLog {
     int keptLines = 0;
 };
 
+struct LogSummary {
+    QString minecraftVersion;
+    QString loader;
+    QString javaVersion;
+    QStringList mods;
+};
+
+LogSummary extractLogSummary(const QList<QString>& rawLines)
+{
+    // Minecraft version
+    static const QRegularExpression mcCrash(QStringLiteral(R"(Minecraft Version:\s*([^\s,\r\n]+))"),
+                                            QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression mcFml(QStringLiteral(R"(--fml\.mcVersion,\s*([^,\]\s]+))"));
+    static const QRegularExpression mcFabric(QStringLiteral(R"(Loading Minecraft\s+([^\s,\r\n]+))"),
+                                             QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression mcArg(QStringLiteral(R"(--version,\s*([^,\]\s]+))"));
+    // Loader version
+    static const QRegularExpression loaderNeo(QStringLiteral(R"(--fml\.neoForgeVersion,\s*([^,\]\s]+))"));
+    static const QRegularExpression loaderForge(QStringLiteral(R"(--fml\.forgeVersion,\s*([^,\]\s]+))"));
+    static const QRegularExpression loaderFabric(QStringLiteral(R"(Fabric Loader\s+([0-9][^\s,)\]]*))"),
+                                                 QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression loaderQuilt(QStringLiteral(R"(Quilt Loader\s+([0-9][^\s,)\]]*))"),
+                                                QRegularExpression::CaseInsensitiveOption);
+    // Java version
+    static const QRegularExpression javaCrash(QStringLiteral(R"(Java Version:\s*([^,\r\n]+)(?:,\s*([^\r\n]+))?)"),
+                                              QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression javaLauncher(
+        QStringLiteral(R"(starting:\s*java version\s+([^\s]+)\s+by\s+([^;\r\n]+))"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression javaJvm(QStringLiteral(R"(JVM identified as\s+(.+))"),
+                                            QRegularExpression::CaseInsensitiveOption);
+    // Mod lists
+    static const QRegularExpression modFound(QStringLiteral(R"re(Found mod file\s+"([^"]+)")re"));
+    static const QRegularExpression fabricHeader(QStringLiteral(R"(Loading\s+\d+\s+mods:)"),
+                                                 QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression fabricMod(QStringLiteral(R"((?:^|[:]\s*)\s*-\s+([A-Za-z0-9_.-]+)(?:\s+([^\s,]+))?)"));
+
+    LogSummary summary;
+    QString mcCrashVersion, mcFmlVersion, mcFabricVersion, mcArgVersion;
+    QString loaderNeoVersion, loaderForgeVersion, loaderFabricVersion, loaderQuiltVersion;
+    QString javaCrashText, javaLauncherText, javaJvmText;
+    QSet<QString> seenMods;
+    bool inFabricMods = false;
+
+    auto addMod = [&](QString name) {
+        name = name.trimmed();
+        if (name.endsWith(QLatin1String(".jar"), Qt::CaseInsensitive)) {
+            name.chop(4);
+        }
+        if (name.isEmpty()) {
+            return;
+        }
+        const QString key = name.toLower();
+        if (seenMods.contains(key)) {
+            return;
+        }
+        seenMods.insert(key);
+        summary.mods.append(name);
+    };
+
+    for (const QString& rawLine : rawLines) {
+        const QString line = rawLine.trimmed();
+        if (line.isEmpty()) {
+            continue;
+        }
+
+        if (line.contains(QLatin1String("Minecraft Version:"))) {
+            if (auto match = mcCrash.match(line); match.hasMatch() && mcCrashVersion.isEmpty()) {
+                mcCrashVersion = match.captured(1).trimmed();
+            }
+        }
+        if (mcFmlVersion.isEmpty() && line.contains(QLatin1String("--fml.mcVersion"))) {
+            if (auto match = mcFml.match(line); match.hasMatch()) {
+                mcFmlVersion = match.captured(1).trimmed();
+            }
+        }
+        if (mcArgVersion.isEmpty() && line.contains(QLatin1String("--version,"))) {
+            if (auto match = mcArg.match(line); match.hasMatch()) {
+                mcArgVersion = match.captured(1).trimmed();
+            }
+        }
+        if (mcFabricVersion.isEmpty() && line.contains(QLatin1String("Loading Minecraft"))) {
+            if (auto match = mcFabric.match(line); match.hasMatch()) {
+                mcFabricVersion = match.captured(1).trimmed();
+            }
+        }
+
+        if (loaderNeoVersion.isEmpty() && line.contains(QLatin1String("--fml.neoForgeVersion"))) {
+            if (auto match = loaderNeo.match(line); match.hasMatch()) {
+                loaderNeoVersion = match.captured(1).trimmed();
+            }
+        }
+        if (loaderForgeVersion.isEmpty() && line.contains(QLatin1String("--fml.forgeVersion"))) {
+            if (auto match = loaderForge.match(line); match.hasMatch()) {
+                loaderForgeVersion = match.captured(1).trimmed();
+            }
+        }
+        if (loaderFabricVersion.isEmpty() && line.contains(QLatin1String("Fabric Loader"))) {
+            if (auto match = loaderFabric.match(line); match.hasMatch()) {
+                loaderFabricVersion = match.captured(1).trimmed();
+            }
+        }
+        if (loaderQuiltVersion.isEmpty() && line.contains(QLatin1String("Quilt Loader"))) {
+            if (auto match = loaderQuilt.match(line); match.hasMatch()) {
+                loaderQuiltVersion = match.captured(1).trimmed();
+            }
+        }
+
+        if (javaCrashText.isEmpty() && line.contains(QLatin1String("Java Version:"))) {
+            if (auto match = javaCrash.match(line); match.hasMatch()) {
+                const QString version = match.captured(1).trimmed();
+                const QString vendor = match.captured(2).trimmed();
+                javaCrashText = vendor.isEmpty() ? version : QStringLiteral("%1 (%2)").arg(version, vendor);
+            }
+        }
+        if (javaLauncherText.isEmpty() && line.contains(QLatin1String("java version"))) {
+            if (auto match = javaLauncher.match(line); match.hasMatch()) {
+                javaLauncherText = QStringLiteral("%1 (%2)").arg(match.captured(1).trimmed(), match.captured(2).trimmed());
+            }
+        }
+        if (javaJvmText.isEmpty() && line.contains(QLatin1String("JVM identified as"))) {
+            if (auto match = javaJvm.match(line); match.hasMatch()) {
+                javaJvmText = match.captured(1).trimmed();
+            }
+        }
+
+        if (line.contains(QLatin1String("Found mod file"))) {
+            if (!line.contains(QLatin1String("jarinjar")) && !line.contains(QLatin1String("parent:")) &&
+                !line.contains(QLatin1String("PathBasedLocator")) && !line.contains(QLatin1String("production client provider")) &&
+                !line.contains(QLatin1String("SodiumServiceModLocator"))) {
+                if (auto match = modFound.match(line); match.hasMatch()) {
+                    addMod(match.captured(1));
+                }
+            }
+        }
+
+        if (fabricHeader.match(line).hasMatch()) {
+            inFabricMods = true;
+            continue;
+        }
+        if (inFabricMods) {
+            if (auto match = fabricMod.match(line); match.hasMatch()) {
+                const QString modId = match.captured(1);
+                const QString modVersion = match.captured(2);
+                addMod(modVersion.isEmpty() ? modId : QStringLiteral("%1@%2").arg(modId, modVersion));
+            } else {
+                inFabricMods = false;
+            }
+        }
+    }
+
+    summary.minecraftVersion = !mcCrashVersion.isEmpty() ? mcCrashVersion
+                               : !mcFmlVersion.isEmpty() ? mcFmlVersion
+                               : !mcFabricVersion.isEmpty() ? mcFabricVersion
+                                                            : mcArgVersion;
+    if (!loaderNeoVersion.isEmpty()) {
+        summary.loader = QStringLiteral("NeoForge %1").arg(loaderNeoVersion);
+    } else if (!loaderForgeVersion.isEmpty()) {
+        summary.loader = QStringLiteral("Forge %1").arg(loaderForgeVersion);
+    } else if (!loaderFabricVersion.isEmpty()) {
+        summary.loader = QStringLiteral("Fabric Loader %1").arg(loaderFabricVersion);
+    } else if (!loaderQuiltVersion.isEmpty()) {
+        summary.loader = QStringLiteral("Quilt Loader %1").arg(loaderQuiltVersion);
+    }
+    summary.javaVersion = !javaCrashText.isEmpty() ? javaCrashText : !javaLauncherText.isEmpty() ? javaLauncherText : javaJvmText;
+    if (summary.mods.size() > 1) {
+        std::sort(summary.mods.begin(), summary.mods.end(), [](const QString& a, const QString& b) {
+            return a.compare(b, Qt::CaseInsensitive) < 0;
+        });
+    }
+    return summary;
+}
+
+QStringList buildSummaryLines(const LogSummary& summary)
+{
+    if (summary.minecraftVersion.isEmpty() && summary.loader.isEmpty() && summary.javaVersion.isEmpty() &&
+        summary.mods.isEmpty()) {
+        return {};
+    }
+    QStringList lines;
+    lines.append(QStringLiteral("==== BUILD SUMMARY (auto-extracted) ===="));
+    if (!summary.minecraftVersion.isEmpty()) {
+        lines.append(QStringLiteral("Minecraft version: %1").arg(summary.minecraftVersion));
+    }
+    if (!summary.loader.isEmpty()) {
+        lines.append(QStringLiteral("Loader: %1").arg(summary.loader));
+    }
+    if (!summary.javaVersion.isEmpty()) {
+        lines.append(QStringLiteral("Java version: %1").arg(summary.javaVersion));
+    }
+    if (!summary.mods.isEmpty()) {
+        QString modsText = summary.mods.join(QStringLiteral(", "));
+        if (modsText.size() > 150000) {
+            modsText = modsText.left(150000) + QStringLiteral(", ...");
+        }
+        lines.append(QStringLiteral("Mods (%1): %2").arg(summary.mods.size()).arg(modsText));
+    }
+    lines.append(QStringLiteral("==== END BUILD SUMMARY ===="));
+    return lines;
+}
+
 CompressedLog compressLogForMcDoctor(const QByteArray& rawData, qsizetype maxBytes = MCDOCTOR_MAX_LOG_BYTES)
 {
     static const QRegularExpression ansi(QStringLiteral(R"(\x1B\[[0-9;?]*[ -/]*[@-~])"));
@@ -227,10 +428,18 @@ CompressedLog compressLogForMcDoctor(const QByteArray& rawData, qsizetype maxByt
         bool highPriority = false;
     };
 
-    const auto normalizedLines = QString::fromUtf8(rawData).split(QLatin1Char('\n'));
+    const auto rawLines = QString::fromUtf8(rawData).split(QLatin1Char('\n'));
+    const LogSummary summary = extractLogSummary(rawLines);
+    const QStringList summaryLines = buildSummaryLines(summary);
+    const QByteArray summaryBytes = summaryLines.join(QLatin1Char('\n')).toUtf8();
+    qsizetype logBudget = maxBytes - summaryBytes.size() - (summaryLines.isEmpty() ? 0 : 1);
+    if (logBudget < 0) {
+        logBudget = 0;
+    }
+
     QList<Line> lines;
-    lines.reserve(normalizedLines.size());
-    for (QString line : normalizedLines) {
+    lines.reserve(rawLines.size());
+    for (QString line : rawLines) {
         line.remove(ansi);
         line.replace(whitespace, QStringLiteral(" "));
         line = line.trimmed();
@@ -265,21 +474,21 @@ CompressedLog compressLogForMcDoctor(const QByteArray& rawData, qsizetype maxByt
     };
 
     lines = filterNoise(lines, vanillaNoise);
-    if (totalCost(lines) > maxBytes) {
+    if (totalCost(lines) > logBudget) {
         lines = filterNoise(lines, initNoise);
     }
 
     QStringList kept;
-    if (totalCost(lines) <= maxBytes) {
+    if (totalCost(lines) <= logBudget) {
         kept.reserve(lines.size());
         for (const auto& line : lines) {
             kept.append(line.text);
         }
-    } else {
+    } else if (logBudget > 0) {
         // Keep all important lines (from the end if even they don't fit), then fill the
         // remaining budget with context lines from the end of the log (crash area).
         QList<bool> keep(lines.size(), false);
-        qsizetype budget = maxBytes;
+        qsizetype budget = logBudget;
         for (int i = static_cast<int>(lines.size()) - 1; i >= 0; --i) {
             if (!lines.at(i).highPriority) {
                 continue;
@@ -310,7 +519,9 @@ CompressedLog compressLogForMcDoctor(const QByteArray& rawData, qsizetype maxByt
         }
     }
 
-    QByteArray result = kept.join(QLatin1Char('\n')).toUtf8();
+    QStringList outputLines = summaryLines;
+    outputLines.append(kept);
+    QByteArray result = outputLines.join(QLatin1Char('\n')).toUtf8();
     if (result.size() > maxBytes) {
         result.truncate(maxBytes);
         while (!result.isEmpty() && (static_cast<unsigned char>(result.back()) & 0xC0) == 0x80) {
@@ -320,7 +531,7 @@ CompressedLog compressLogForMcDoctor(const QByteArray& rawData, qsizetype maxByt
             result.chop(1);
         }
     }
-    return { std::move(result), totalLines, static_cast<int>(kept.size()) };
+    return { std::move(result), totalLines, static_cast<int>(outputLines.size()) };
 }
 
 class McDoctorAnalyzeTask : public Task {
