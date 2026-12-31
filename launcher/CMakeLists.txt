@@ -912,6 +912,8 @@ SET(LAUNCHER_SOURCES
     ui/pages/instance/ScreenshotsPage.h
     ui/pages/instance/OtherLogsPage.cpp
     ui/pages/instance/OtherLogsPage.h
+    ui/pages/instance/InstanceLogsPage.cpp
+    ui/pages/instance/InstanceLogsPage.h
     ui/pages/instance/ServersPage.cpp
     ui/pages/instance/ServersPage.h
     ui/pages/instance/WorldListPage.cpp
