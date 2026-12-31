@@ -44,15 +44,35 @@
 
 #include <QAbstractItemModel>
 #include <QAction>
+#include <QDrag>
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
 #include <QEvent>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QInputDialog>
 #include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
+#include <QPalette>
+#include <QPushButton>
+#include <QSignalBlocker>
 #include <QSortFilterProxyModel>
+#include <QStyle>
+#include <QToolButton>
+#include <QTranslator>
+#include <QVBoxLayout>
 #include <algorithm>
 #include <memory>
 
 #include "Application.h"
+#include "FileSystem.h"
 #include "Json.h"
 #include "settings/Setting.h"
 
@@ -64,10 +84,346 @@
 #include "minecraft/VersionFilterData.h"
 #include "minecraft/mod/Mod.h"
 #include "minecraft/mod/ModFolderModel.h"
+#include "minecraft/mod/ModFolderOrganization.h"
 
 #include "tasks/ConcurrentTask.h"
 #include "tasks/Task.h"
 #include "ui/dialogs/ProgressDialog.h"
+
+namespace {
+
+ModFolderItemKind itemKind(const QTreeWidgetItem* item)
+{
+    if (!item) {
+        return ModFolderItemKind::All;
+    }
+    return static_cast<ModFolderItemKind>(item->data(0, ModFolderItemRoles::Kind).toInt());
+}
+
+QString itemFolderId(const QTreeWidgetItem* item)
+{
+    if (!item) {
+        return {};
+    }
+    return item->data(0, ModFolderItemRoles::FolderId).toString();
+}
+
+QTreeWidgetItem* findScopeItem(QTreeWidgetItem* item, const QString& scope)
+{
+    if (!item) {
+        return nullptr;
+    }
+    const auto kind = itemKind(item);
+    if (kind == ModFolderItemKind::All && scope.isEmpty()) {
+        return item;
+    }
+    if (kind == ModFolderItemKind::Pool && scope == ModFolderOrganization::POOL_SCOPE) {
+        return item;
+    }
+    if (kind == ModFolderItemKind::Folder && itemFolderId(item) == scope) {
+        return item;
+    }
+    for (int i = 0; i < item->childCount(); ++i) {
+        if (auto* found = findScopeItem(item->child(i), scope)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+class ModFoldersTranslator : public QTranslator {
+   public:
+    bool isEmpty() const override { return false; }
+
+    QString translate(const char* context, const char* sourceText, const char* disambiguation, int n) const override
+    {
+        Q_UNUSED(disambiguation);
+        Q_UNUSED(n);
+        if (!context || qstrcmp(context, "ModFolderPage") != 0 || APPLICATION_DYN == nullptr) {
+            return {};
+        }
+        const auto language = APPLICATION_DYN->settings()->get("Language").toString();
+        if (!language.startsWith(QLatin1String("ru"), Qt::CaseInsensitive)) {
+            return {};
+        }
+
+        static const QHash<QString, QString> translations = {
+            { QStringLiteral("FOLDERS"), QStringLiteral("ПАПКИ") },
+            { QStringLiteral("New Folder"), QStringLiteral("Новая папка") },
+            { QStringLiteral("New Subfolder"), QStringLiteral("Новая подпапка") },
+            { QStringLiteral("All Mods"), QStringLiteral("Все моды") },
+            { QStringLiteral("No Folder"), QStringLiteral("Без папки") },
+            { QStringLiteral("Drag mods into folders, between folders, or back to No Folder. One mod belongs to one folder."),
+              QStringLiteral("Перетаскивайте моды в папки, между папками и обратно в «Без папки». Один мод — одна папка.") },
+            { QStringLiteral("Rename Folder"), QStringLiteral("Переименовать папку") },
+            { QStringLiteral("Delete Folder"), QStringLiteral("Удалить папку") },
+            { QStringLiteral("Delete Folder (%1)"), QStringLiteral("Удалить папку (%1)") },
+            { QStringLiteral("Expand All"), QStringLiteral("Развернуть всё") },
+            { QStringLiteral("Folder name:"), QStringLiteral("Имя папки:") },
+            { QStringLiteral("The folder name cannot be empty."), QStringLiteral("Имя папки не может быть пустым.") },
+            { QStringLiteral("A folder with this name already exists here."),
+              QStringLiteral("Папка с таким именем уже существует на этом уровне.") },
+            { QStringLiteral("Download to %1"), QStringLiteral("Скачать в %1") },
+            { QStringLiteral("Download mods into the folder \"%1\""), QStringLiteral("Скачать моды в папку «%1»") },
+            { QStringLiteral("Try to check or update all selected mods (all mods in \"%1\" if none are selected)"),
+              QStringLiteral("Проверить или обновить выбранные моды (все моды в папке «%1», если ничего не выбрано)") },
+            { QStringLiteral("Try to check or update all selected mods (all mods without a folder if none are selected)"),
+              QStringLiteral("Проверить или обновить выбранные моды (все моды без папки, если ничего не выбрано)") },
+            { QStringLiteral("There are no mods in folder \"%1\" to check! :)"),
+              QStringLiteral("В папке «%1» нет модов для проверки! :)") },
+            { QStringLiteral("There are no mods without a folder to check! :)"),
+              QStringLiteral("Нет модов без папки для проверки! :)") },
+            { QStringLiteral("All mods in folder \"%1\" are up-to-date! :)"),
+              QStringLiteral("Все моды в папке «%1» обновлены! :)") },
+            { QStringLiteral("All mods without a folder are up-to-date! :)"),
+              QStringLiteral("Все моды без папки обновлены! :)") },
+            { QStringLiteral("No folder: %1 installed, %2 enabled"), QStringLiteral("Без папки: установлено %1, включено %2") },
+            { QStringLiteral("No folder: %1 installed and enabled"), QStringLiteral("Без папки: установлено и включено %1") },
+            { QStringLiteral("Folder \"%1\": %2 installed and enabled"),
+              QStringLiteral("Папка «%1»: установлено и включено %2") },
+            { QStringLiteral("Folder \"%1\": %2 installed, %3 enabled"), QStringLiteral("Папка «%1»: установлено %2, включено %3") },
+            { QStringLiteral("Confirm Folder Deletion"), QStringLiteral("Подтвердить удаление папки") },
+            { QStringLiteral("You are about to delete the empty folder \"%1\".\n\nAre you sure?"),
+              QStringLiteral("Вы собираетесь удалить пустую папку «%1».\n\nВы уверены?") },
+            { QStringLiteral("You are about to delete the folder \"%1\" and all %n mod(s) in it (including subfolders).\nThe "
+                             "mods will be removed from the instance.\n\nAre you sure?"),
+              QStringLiteral("Вы собираетесь удалить папку «%1» и все моды в ней (%n, включая подпапки).\nМоды будут удалены из "
+                             "сборки.\n\nВы уверены?") },
+            { QStringLiteral("\nThe game is currently running, which may cause crashes."),
+              QStringLiteral("\nИгра сейчас запущена — это может вызвать сбои.") },
+            { QStringLiteral("The following mods will be removed:"), QStringLiteral("Будут удалены следующие моды:") },
+        };
+        const auto it = translations.constFind(QString::fromUtf8(sourceText));
+        return it == translations.constEnd() ? QString() : it.value();
+    }
+};
+
+QString promptFolderName(QWidget* parent,
+                         const ModFolderOrganization& organization,
+                         const QString& title,
+                         const QString& initial,
+                         const QString& parentId,
+                         const QString& ignoreId)
+{
+    QString value = initial;
+    while (true) {
+        bool ok = false;
+        value = QInputDialog::getText(parent, title, ModFolderPage::tr("Folder name:"), QLineEdit::Normal, value, &ok).trimmed();
+        if (!ok) {
+            return {};
+        }
+        if (value.isEmpty()) {
+            QMessageBox::warning(parent, title, ModFolderPage::tr("The folder name cannot be empty."));
+            continue;
+        }
+        if (!organization.isNameAvailable(parentId, value, ignoreId)) {
+            QMessageBox::warning(parent, title, ModFolderPage::tr("A folder with this name already exists here."));
+            continue;
+        }
+        return value;
+    }
+}
+
+}  // namespace
+
+/* -------------------------------------------------------------------------- */
+/*                           ModFolderTreeWidget                              */
+/* -------------------------------------------------------------------------- */
+
+ModFolderTreeWidget::ModFolderTreeWidget(ModFolderPage* page, QWidget* parent) : QTreeWidget(parent), m_page(page)
+{
+    setColumnCount(3);
+    setHeaderHidden(true);
+    setRootIsDecorated(true);
+    setIndentation(14);
+    setUniformRowHeights(true);
+    setSelectionMode(QAbstractItemView::SingleSelection);
+    setEditTriggers(QAbstractItemView::NoEditTriggers);
+    setDragEnabled(true);
+    setAcceptDrops(true);
+    setDropIndicatorShown(false);
+    setDragDropMode(QAbstractItemView::DragDrop);
+    setDefaultDropAction(Qt::MoveAction);
+    setContextMenuPolicy(Qt::CustomContextMenu);
+
+    header()->setStretchLastSection(false);
+    setColumnWidth(0, 22);
+    header()->setSectionResizeMode(0, QHeaderView::Fixed);
+    header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    header()->setSectionResizeMode(2, QHeaderView::Fixed);
+    setColumnWidth(2, 36);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+}
+
+QString ModFolderTreeWidget::folderIdForItem(QTreeWidgetItem* item) const
+{
+    if (item && itemKind(item) == ModFolderItemKind::Folder) {
+        return itemFolderId(item);
+    }
+    return {};
+}
+
+bool ModFolderTreeWidget::folderDropTarget(QTreeWidgetItem* item, QString* newParentId) const
+{
+    if (!item) {
+        *newParentId = {};
+        return true;
+    }
+    switch (itemKind(item)) {
+        case ModFolderItemKind::All:
+            *newParentId = {};
+            return true;
+        case ModFolderItemKind::Folder:
+            *newParentId = itemFolderId(item);
+            return true;
+        case ModFolderItemKind::Pool:
+            return false;
+    }
+    return false;
+}
+
+void ModFolderTreeWidget::setDropTarget(QTreeWidgetItem* item)
+{
+    if (m_dropTarget == item) {
+        return;
+    }
+    QSignalBlocker blocker(this);
+    auto clear = [](QTreeWidgetItem* target) {
+        if (!target) {
+            return;
+        }
+        for (int column = 0; column < 3; ++column) {
+            target->setBackground(column, QBrush());
+        }
+    };
+    clear(m_dropTarget);
+    m_dropTarget = item;
+    if (m_dropTarget) {
+        QColor highlight = palette().color(QPalette::Highlight);
+        highlight.setAlpha(90);
+        for (int column = 0; column < 3; ++column) {
+            m_dropTarget->setBackground(column, highlight);
+        }
+    }
+}
+
+void ModFolderTreeWidget::startDrag(Qt::DropActions)
+{
+    auto* item = currentItem();
+    if (!item) {
+        return;
+    }
+    const auto kind = itemKind(item);
+    if (kind == ModFolderItemKind::Folder) {
+        const auto id = itemFolderId(item);
+        if (id.isEmpty()) {
+            return;
+        }
+        auto* mime = new QMimeData();
+        mime->setData(ModFolderPageMime::FolderId, id.toUtf8());
+        auto* drag = new QDrag(this);
+        drag->setMimeData(mime);
+        const auto icon = item->icon(1);
+        if (!icon.isNull()) {
+            drag->setPixmap(icon.pixmap(24, 24));
+        }
+        drag->exec(Qt::MoveAction);
+    }
+}
+
+void ModFolderTreeWidget::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (event->mimeData()->hasFormat(ModFolderPageMime::ModIds) || event->mimeData()->hasFormat(ModFolderPageMime::FolderId)) {
+        event->acceptProposedAction();
+    } else {
+        event->ignore();
+    }
+}
+
+void ModFolderTreeWidget::dragMoveEvent(QDragMoveEvent* event)
+{
+    const auto* mime = event->mimeData();
+    auto* item = itemAt(event->position().toPoint());
+
+    if (mime->hasFormat(ModFolderPageMime::ModIds)) {
+        event->acceptProposedAction();
+        setDropTarget(item);
+        return;
+    }
+
+    if (mime->hasFormat(ModFolderPageMime::FolderId)) {
+        const auto folderId = QString::fromUtf8(mime->data(ModFolderPageMime::FolderId)).trimmed();
+        QString newParentId;
+        if (folderId.isEmpty() || !folderDropTarget(item, &newParentId) || !m_page->canMoveFolder(folderId, newParentId)) {
+            event->ignore();
+            setDropTarget(nullptr);
+            return;
+        }
+        event->acceptProposedAction();
+        setDropTarget(item);
+        return;
+    }
+
+    event->ignore();
+    setDropTarget(nullptr);
+}
+
+void ModFolderTreeWidget::dragLeaveEvent(QDragLeaveEvent* event)
+{
+    setDropTarget(nullptr);
+    QTreeWidget::dragLeaveEvent(event);
+}
+
+void ModFolderTreeWidget::dropEvent(QDropEvent* event)
+{
+    const auto* mime = event->mimeData();
+    auto* item = itemAt(event->position().toPoint());
+    setDropTarget(nullptr);
+
+    if (mime->hasFormat(ModFolderPageMime::ModIds)) {
+        const auto ids = QString::fromUtf8(mime->data(ModFolderPageMime::ModIds)).split('\n', Qt::SkipEmptyParts);
+        const auto targetFolderId = folderIdForItem(item);
+        event->acceptProposedAction();
+        m_page->handleModDrop(ids, targetFolderId);
+        return;
+    }
+
+    if (mime->hasFormat(ModFolderPageMime::FolderId)) {
+        const auto folderId = QString::fromUtf8(mime->data(ModFolderPageMime::FolderId)).trimmed();
+        QString newParentId;
+        if (folderId.isEmpty() || !folderDropTarget(item, &newParentId) || !m_page->canMoveFolder(folderId, newParentId)) {
+            event->ignore();
+            return;
+        }
+        if (m_page->handleFolderDrop(folderId, newParentId)) {
+            event->acceptProposedAction();
+        } else {
+            event->ignore();
+        }
+        return;
+    }
+
+    event->ignore();
+}
+
+void ModFolderTreeWidget::keyPressEvent(QKeyEvent* event)
+{
+    if (event->key() == Qt::Key_F2) {
+        m_page->renameCurrentFolder();
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_Delete) {
+        m_page->deleteCurrentFolder();
+        event->accept();
+        return;
+    }
+    QTreeWidget::keyPressEvent(event);
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                ModFolderPage                               */
+/* -------------------------------------------------------------------------- */
 
 ModFolderPage::ModFolderPage(MinecraftInstance* inst, ModFolderModel* model, QWidget* parent)
     : ExternalResourcesPage(inst, model, parent), m_model(model)
@@ -127,6 +483,168 @@ ModFolderPage::ModFolderPage(MinecraftInstance* inst, ModFolderModel* model, QWi
     m_ui->actionsToolbar->insertActionAfter(m_ui->actionViewFolder, m_ui->actionViewConfigs);
     m_ui->actionsToolbar->insertActionAfter(m_ui->actionChangeVersion, m_ui->actionLockUpdates);
     m_ui->actionsToolbar->insertActionAfter(m_ui->actionLockUpdates, m_ui->actionUnlockUpdates);
+
+    // Virtual folders are a feature of the main "Mods" page only.
+    m_foldersEnabled = m_model->id() == "mods";
+    if (m_foldersEnabled) {
+        static bool translatorInstalled = false;
+        if (!translatorInstalled) {
+            QCoreApplication::installTranslator(new ModFoldersTranslator());
+            translatorInstalled = true;
+        }
+        m_organization = std::make_unique<ModFolderOrganization>(FS::PathCombine(m_instance->instanceRoot(), "mod-folders.json"));
+        m_organization->load();
+        m_organization->pruneInvalidAssignments();
+        m_scope = m_organization->selectedScope();
+        updateScopeFolderIds();
+
+        setupFolderPanel();
+        setupFolderActions();
+        connectFolderSignals();
+
+        auto* proxy = static_cast<ResourceFolderModel::ProxyModel*>(m_filterModel);
+        proxy->setExtraFilter([this](const Resource& resource) { return resourceInCurrentScope(resource); });
+
+        m_ui->treeView->setDragEnabled(true);
+        m_ui->treeView->setDragDropMode(QAbstractItemView::DragDrop);
+        m_ui->treeView->setDefaultDropAction(Qt::MoveAction);
+
+        // Give the Name column enough room next to the folder panel by compacting
+        // the (interactive, saved) columns if they were wider than needed.
+        auto* header = m_ui->treeView->header();
+        if (header->sectionSize(ModFolderModel::VersionColumn) > 62) {
+            header->resizeSection(ModFolderModel::VersionColumn, 58);
+        }
+        if (header->sectionSize(ModFolderModel::DateColumn) > 94) {
+            header->resizeSection(ModFolderModel::DateColumn, 90);
+        }
+        if (header->sectionSize(ModFolderModel::ProviderColumn) > 72) {
+            header->resizeSection(ModFolderModel::ProviderColumn, 68);
+        }
+
+        refreshFolders();
+        updateScopeUi();
+        updateCounts();
+        updateActions();
+    }
+}
+
+void ModFolderPage::setupFolderPanel()
+{
+    m_folderPanel = new QWidget(this);
+    m_folderPanel->setObjectName("modFoldersPanel");
+    m_folderPanel->setFixedWidth(196);
+
+    auto* layout = new QVBoxLayout(m_folderPanel);
+    layout->setContentsMargins(6, 6, 6, 6);
+    layout->setSpacing(6);
+
+    auto* headerLayout = new QHBoxLayout();
+    headerLayout->setContentsMargins(2, 0, 0, 0);
+    auto* title = new QLabel(tr("FOLDERS"), m_folderPanel);
+    QFont titleFont = title->font();
+    titleFont.setBold(true);
+    title->setFont(titleFont);
+    headerLayout->addWidget(title);
+    headerLayout->addStretch();
+
+    m_newFolderToolButton = new QToolButton(m_folderPanel);
+    m_newFolderToolButton->setAutoRaise(true);
+    m_newFolderToolButton->setToolTip(tr("New Folder"));
+    auto addIcon = QIcon::fromTheme("list-add");
+    if (!addIcon.isNull()) {
+        m_newFolderToolButton->setIcon(addIcon);
+    } else {
+        m_newFolderToolButton->setText(QStringLiteral("+"));
+    }
+    m_newFolderToolButton->setFixedSize(24, 24);
+    headerLayout->addWidget(m_newFolderToolButton);
+    layout->addLayout(headerLayout);
+
+    m_folderTree = new ModFolderTreeWidget(this, m_folderPanel);
+    layout->addWidget(m_folderTree, 1);
+
+    m_folderHint = new QLabel(tr("Drag mods into folders, between folders, or back to No Folder. One mod belongs to one folder."),
+                              m_folderPanel);
+    m_folderHint->setWordWrap(true);
+    QPalette hintPalette = m_folderHint->palette();
+    hintPalette.setColor(QPalette::WindowText, hintPalette.color(QPalette::Disabled, QPalette::WindowText));
+    m_folderHint->setPalette(hintPalette);
+    layout->addWidget(m_folderHint);
+
+    m_newFolderButton = new QPushButton(tr("New Folder"), m_folderPanel);
+    if (!addIcon.isNull()) {
+        m_newFolderButton->setIcon(addIcon);
+    }
+    layout->addWidget(m_newFolderButton);
+
+    m_ui->gridLayout->addWidget(m_folderPanel, 1, 0, 4, 1);
+}
+
+void ModFolderPage::setupFolderActions()
+{
+    m_actionRenameFolder = new QAction(tr("Rename Folder"), this);
+    connect(m_actionRenameFolder, &QAction::triggered, this, &ModFolderPage::renameCurrentFolder);
+
+    m_actionDeleteFolder = new QAction(tr("Delete Folder"), this);
+    connect(m_actionDeleteFolder, &QAction::triggered, this, &ModFolderPage::deleteCurrentFolder);
+
+    m_ui->actionsToolbar->insertActionBefore(m_ui->actionViewFolder, m_actionRenameFolder);
+    m_ui->actionsToolbar->insertActionBefore(m_ui->actionViewFolder, m_actionDeleteFolder);
+    m_folderActionsSeparator = m_ui->actionsToolbar->insertSeparator(m_ui->actionViewFolder);
+
+    m_actionRenameFolder->setVisible(false);
+    m_actionDeleteFolder->setVisible(false);
+    m_folderActionsSeparator->setVisible(false);
+}
+
+void ModFolderPage::connectFolderSignals()
+{
+    connect(m_folderTree, &QTreeWidget::currentItemChanged, this, &ModFolderPage::onFolderSelectionChanged);
+    connect(m_folderTree, &QTreeWidget::itemChanged, this, &ModFolderPage::onFolderItemChanged);
+    connect(m_folderTree, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* item) {
+        if (!m_refreshingFolders && itemKind(item) == ModFolderItemKind::Folder) {
+            m_expandedFolderIds.insert(itemFolderId(item));
+        }
+    });
+    connect(m_folderTree, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem* item) {
+        if (!m_refreshingFolders && itemKind(item) == ModFolderItemKind::Folder) {
+            m_expandedFolderIds.remove(itemFolderId(item));
+        }
+    });
+    connect(m_folderTree, &QWidget::customContextMenuRequested, this, &ModFolderPage::showFolderContextMenu);
+    connect(m_newFolderButton, &QPushButton::clicked, this, [this] { createFolder(); });
+    connect(m_newFolderToolButton, &QToolButton::clicked, this, [this] { createFolder(); });
+
+    auto onModelChanged = [this] {
+        if (m_togglingFolder) {
+            return;
+        }
+        refreshFolders();
+        updateScopeUi();
+        updateCounts();
+        updateActions();
+    };
+    connect(m_model, &QAbstractItemModel::rowsInserted, this, onModelChanged);
+    connect(m_model, &QAbstractItemModel::rowsRemoved, this, onModelChanged);
+    connect(m_model, &QAbstractItemModel::dataChanged, this, onModelChanged);
+    connect(m_model, &QAbstractItemModel::modelReset, this, onModelChanged);
+    connect(m_model, &ResourceFolderModel::updateFinished, this, [this, onModelChanged] {
+        processPendingAssignment();
+        onModelChanged();
+    });
+}
+
+QIcon ModFolderPage::folderIcon(bool open) const
+{
+    QIcon icon = QIcon::fromTheme(open ? "folder-open" : "folder");
+    if (icon.isNull()) {
+        icon = QIcon::fromTheme("viewfolder");
+    }
+    if (icon.isNull()) {
+        icon = style()->standardIcon(open ? QStyle::SP_DirOpenIcon : QStyle::SP_DirIcon);
+    }
+    return icon;
 }
 
 bool ModFolderPage::shouldDisplay() const
@@ -138,6 +656,10 @@ void ModFolderPage::updateFrame(const QModelIndex& current)
 {
     auto sourceCurrent = m_filterModel->mapToSource(current);
     int row = sourceCurrent.row();
+    if (row < 0 || row >= m_model->size()) {
+        m_ui->frame->clear();
+        return;
+    }
     Mod& mod = m_model->at(row);
     m_ui->frame->updateWithMod(mod);
 }
@@ -180,6 +702,12 @@ void ModFolderPage::removeItems(const QItemSelection& selection)
             m_model->setResourceEnabled(affected, EnableAction::DISABLE);
         }
     }
+
+    if (m_foldersEnabled) {
+        for (auto* mod : m_model->selectedMods(indexes)) {
+            m_organization->forgetResource(*mod);
+        }
+    }
     m_model->deleteResources(indexes);
 }
 
@@ -188,6 +716,12 @@ void ModFolderPage::downloadMods()
     auto* profile = m_instance->getPackProfile();
     if (profile->getModLoaders().isEmpty() && handleNoModLoader()) {
         return;
+    }
+
+    if (m_foldersEnabled) {
+        m_downloadBeforeKeys = currentResourceKeys();
+        m_downloadTargetFolder = currentFolderId();
+        clearPendingAssignment();
     }
 
     m_downloadDialog = ResourceDownload::ResourceDownloadDialog::createMod(this, m_model, m_instance);
@@ -200,6 +734,10 @@ void ModFolderPage::downloadMods()
 void ModFolderPage::downloadDialogFinished(int result)
 {
     if (result != 0) {
+        if (m_foldersEnabled) {
+            startPendingAssignment(m_downloadTargetFolder, m_downloadBeforeKeys);
+        }
+
         ConcurrentTask tasks(tr("Download Mods"), APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
         connect(&tasks, &Task::failed, this,
                 [this](const QString& reason) { CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show(); });
@@ -222,7 +760,15 @@ void ModFolderPage::downloadDialogFinished(int result)
         loadDialog.showSkipButton();
         loadDialog.execWithTask(&tasks);
 
-        m_model->update();
+        if (m_foldersEnabled) {
+            finishPendingAssignment();
+        } else {
+            m_model->update();
+        }
+    } else if (m_foldersEnabled) {
+        clearPendingAssignment();
+        m_downloadBeforeKeys.clear();
+        m_downloadTargetFolder.clear();
     }
     if (m_downloadDialog) {
         m_downloadDialog->deleteLater();
@@ -258,7 +804,21 @@ void ModFolderPage::updateMods(bool includeDeps, std::vector<ModPlatform::Indexe
     auto modsList = m_model->selectedResources(selection);
     bool useAll = modsList.empty();
     if (useAll) {
-        modsList = m_model->allResources();
+        if (m_foldersEnabled) {
+            modsList = resourcesInScope();
+        } else {
+            modsList = m_model->allResources();
+        }
+    }
+    if (modsList.isEmpty()) {
+        if (useAll && m_foldersEnabled && m_scope == ModFolderOrganization::POOL_SCOPE) {
+            CustomMessageBox::selectable(this, tr("Update checker"), tr("There are no mods without a folder to check! :)"))->exec();
+        } else if (useAll && m_foldersEnabled && isFolderScope()) {
+            CustomMessageBox::selectable(this, tr("Update checker"),
+                                         tr("There are no mods in folder \"%1\" to check! :)").arg(m_organization->folderName(m_scope)))
+                ->exec();
+        }
+        return;
     }
 
     ResourceUpdateDialog updateDialog(this, m_instance, m_model, modsList, includeDeps, profile->getModLoaders(), std::move(releaseTypes));
@@ -271,7 +831,13 @@ void ModFolderPage::updateMods(bool includeDeps, std::vector<ModPlatform::Indexe
         QString message{ tr("'%1' is up-to-date! :)").arg(modsList.front()->name()) };
         if (modsList.size() > 1) {
             if (useAll) {
-                message = tr("All mods are up-to-date! :)");
+                if (m_foldersEnabled && isFolderScope()) {
+                    message = tr("All mods in folder \"%1\" are up-to-date! :)").arg(m_organization->folderName(m_scope));
+                } else if (m_foldersEnabled && m_scope == ModFolderOrganization::POOL_SCOPE) {
+                    message = tr("All mods without a folder are up-to-date! :)");
+                } else {
+                    message = tr("All mods are up-to-date! :)");
+                }
             } else {
                 message = tr("All selected mods are up-to-date! :)");
             }
@@ -281,6 +847,10 @@ void ModFolderPage::updateMods(bool includeDeps, std::vector<ModPlatform::Indexe
     }
 
     if (updateDialog.exec() != 0) {
+        if (m_foldersEnabled) {
+            startPendingAssignment(currentFolderId(), currentResourceKeys());
+        }
+
         ConcurrentTask tasks("Download Mods", APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
         connect(&tasks, &Task::failed, this,
                 [this](const QString& reason) { CustomMessageBox::selectable(this, tr("Error"), reason, QMessageBox::Critical)->show(); });
@@ -299,7 +869,11 @@ void ModFolderPage::updateMods(bool includeDeps, std::vector<ModPlatform::Indexe
         loadDialog.showSkipButton();
         loadDialog.execWithTask(&tasks);
 
-        m_model->update();
+        if (m_foldersEnabled) {
+            finishPendingAssignment();
+        } else {
+            m_model->update();
+        }
     }
 }
 
@@ -323,7 +897,24 @@ void ModFolderPage::deleteModMetadata()
         }
     }
 
+    QList<QPair<Mod*, QString>> preservedFolders;
+    if (m_foldersEnabled && m_organization) {
+        for (auto* mod : m_model->selectedMods(selection)) {
+            preservedFolders.append({ mod, m_organization->folderForResource(*mod) });
+        }
+    }
+
     m_model->deleteMetadata(selection);
+
+    // Metadata-based keys disappear together with the metadata. Keep the mod in
+    // its folder by re-assigning it under its filename key.
+    if (m_foldersEnabled && m_organization) {
+        for (const auto& [mod, folderId] : preservedFolders) {
+            if (!folderId.isEmpty() && m_organization->hasFolder(folderId)) {
+                m_organization->assignResource(*mod, folderId);
+            }
+        }
+    }
 }
 
 void ModFolderPage::changeModVersion()
@@ -356,6 +947,12 @@ void ModFolderPage::changeModVersion()
         return;
     }
 
+    if (m_foldersEnabled) {
+        m_downloadBeforeKeys = currentResourceKeys();
+        m_downloadTargetFolder = m_organization->folderForResource(*modsList[0]);
+        clearPendingAssignment();
+    }
+
     m_downloadDialog = ResourceDownload::ResourceDownloadDialog::createMod(this, m_model, m_instance, true);
     connect(this, &QObject::destroyed, m_downloadDialog, &QDialog::close);
     connect(m_downloadDialog, &QDialog::finished, this, &ModFolderPage::downloadDialogFinished);
@@ -369,13 +966,843 @@ void ModFolderPage::exportModMetadata()
     auto selection = m_filterModel->mapSelectionToSource(m_ui->treeView->selectionModel()->selection()).indexes();
     auto selectedMods = m_model->selectedMods(selection);
     if (selectedMods.length() == 0) {
-        selectedMods = m_model->allMods();
+        if (m_foldersEnabled) {
+            for (Resource* resource : resourcesInScope()) {
+                selectedMods.append(static_cast<Mod*>(resource));
+            }
+        } else {
+            selectedMods = m_model->allMods();
+        }
     }
 
     std::ranges::sort(selectedMods, [](const Mod* a, const Mod* b) { return a->name() < b->name(); });
     ExportToModListDialog dlg(m_instance->name(), selectedMods, this);
     dlg.exec();
 }
+
+/* -------------------------------------------------------------------------- */
+/*                         Folder management / helpers                        */
+/* -------------------------------------------------------------------------- */
+
+QString ModFolderPage::folderParentId(const QString& folderId) const
+{
+    if (!m_organization) {
+        return {};
+    }
+    if (const auto* folder = m_organization->folder(folderId)) {
+        return folder->parentId;
+    }
+    return {};
+}
+
+bool ModFolderPage::isFolderDescendantOf(const QString& folderId, const QString& ancestorId) const
+{
+    return m_organization && m_organization->isDescendant(folderId, ancestorId);
+}
+
+bool ModFolderPage::canMoveFolder(const QString& folderId, const QString& newParentId) const
+{
+    if (!m_foldersEnabled || !m_organization || !m_organization->hasFolder(folderId)) {
+        return false;
+    }
+    if (!newParentId.isEmpty() && !m_organization->hasFolder(newParentId)) {
+        return false;
+    }
+    const auto* folder = m_organization->folder(folderId);
+    if (folder == nullptr || folder->parentId == newParentId) {
+        return false;
+    }
+    if (newParentId == folderId || m_organization->isDescendant(newParentId, folderId)) {
+        return false;
+    }
+    return true;
+}
+
+bool ModFolderPage::handleFolderDrop(const QString& folderId, const QString& newParentId)
+{
+    if (!canMoveFolder(folderId, newParentId)) {
+        return false;
+    }
+    if (!m_organization->moveFolder(folderId, newParentId)) {
+        return false;
+    }
+    QString current = newParentId;
+    while (!current.isEmpty() && m_organization->hasFolder(current)) {
+        m_expandedFolderIds.insert(current);
+        current = m_organization->folder(current)->parentId;
+    }
+    refreshFolders();
+    updateScopeFolderIds();
+    applyScopeFilter();
+    updateScopeUi();
+    updateCounts();
+    updateActions();
+    return true;
+}
+
+void ModFolderPage::handleModDrop(const QStringList& resourceIds, const QString& targetFolderId)
+{
+    if (!m_foldersEnabled || !m_organization) {
+        return;
+    }
+    bool changed = false;
+    for (const auto& internalId : resourceIds) {
+        Resource* resource = findResourceByInternalId(internalId);
+        if (!resource) {
+            continue;
+        }
+        m_organization->assignResource(*resource, targetFolderId);
+        changed = true;
+    }
+    if (changed) {
+        m_ui->treeView->clearSelection();
+        m_ui->treeView->setCurrentIndex(QModelIndex());
+        applyScopeFilter();
+        refreshFolders();
+        updateScopeUi();
+        updateCounts();
+        updateActions();
+    }
+}
+
+Resource* ModFolderPage::findResourceByInternalId(const QString& internalId)
+{
+    if (internalId.isEmpty()) {
+        return nullptr;
+    }
+    for (Resource* resource : m_model->allResources()) {
+        if (resource->internalId() == internalId) {
+            return resource;
+        }
+    }
+    QString normalized = internalId;
+    if (normalized.endsWith(".disabled")) {
+        normalized.chop(9);
+    }
+    for (Resource* resource : m_model->allResources()) {
+        if (ModFolderOrganization::normalizedFileName(*resource) == normalized) {
+            return resource;
+        }
+    }
+    return nullptr;
+}
+
+void ModFolderPage::createFolder(const QString& parentId)
+{
+    if (!m_foldersEnabled || !m_organization) {
+        return;
+    }
+    auto actualParent = parentId;
+    if (!actualParent.isEmpty() && !m_organization->hasFolder(actualParent)) {
+        actualParent.clear();
+    }
+    const auto defaultName = m_organization->uniqueName(actualParent, tr("New Folder"));
+    const auto name = promptFolderName(this, *m_organization, tr("New Folder"), defaultName, actualParent, {});
+    if (name.isEmpty()) {
+        return;
+    }
+    const auto id = m_organization->createFolder(name, actualParent);
+    if (id.isEmpty()) {
+        return;
+    }
+    m_expandedFolderIds.insert(id);
+    QString current = actualParent;
+    while (!current.isEmpty() && m_organization->hasFolder(current)) {
+        m_expandedFolderIds.insert(current);
+        current = m_organization->folder(current)->parentId;
+    }
+    refreshFolders();
+    selectScope(id);
+}
+
+void ModFolderPage::renameFolder(const QString& folderId)
+{
+    if (!m_foldersEnabled || !m_organization) {
+        return;
+    }
+    const auto* folder = m_organization->folder(folderId);
+    if (folder == nullptr) {
+        return;
+    }
+    const auto name = promptFolderName(this, *m_organization, tr("Rename Folder"), folder->name, folder->parentId, folderId);
+    if (name.isEmpty()) {
+        return;
+    }
+    if (!m_organization->renameFolder(folderId, name)) {
+        return;
+    }
+    refreshFolders();
+    updateScopeUi();
+    updateCounts();
+    updateActions();
+}
+
+void ModFolderPage::renameCurrentFolder()
+{
+    if (isFolderScope()) {
+        renameFolder(m_scope);
+    }
+}
+
+void ModFolderPage::deleteFolder(const QString& folderId)
+{
+    if (!m_foldersEnabled || !m_organization) {
+        return;
+    }
+    const auto* folder = m_organization->folder(folderId);
+    if (folder == nullptr) {
+        return;
+    }
+    const auto folderName = folder->name;
+    const auto subtree = m_organization->subtreeIds(folderId);
+    const QSet<QString> subtreeSet(subtree.begin(), subtree.end());
+
+    QModelIndexList indexes;
+    QStringList modNames;
+    for (int i = 0; i < m_model->size(); ++i) {
+        Mod& mod = m_model->at(i);
+        if (subtreeSet.contains(m_organization->folderForResource(mod))) {
+            indexes.append(m_model->index(i, 0));
+            modNames.append(mod.name());
+        }
+    }
+
+    QString text;
+    if (indexes.isEmpty()) {
+        text = tr("You are about to delete the empty folder \"%1\".\n\nAre you sure?").arg(folderName);
+    } else {
+        text = tr("You are about to delete the folder \"%1\" and all %n mod(s) in it (including subfolders).\n"
+                  "The mods will be removed from the instance.\n\n"
+                  "Are you sure?",
+                  "", static_cast<int>(indexes.size()))
+                   .arg(folderName);
+        if (m_instance != nullptr && m_instance->isRunning()) {
+            text += tr("\nThe game is currently running, which may cause crashes.");
+        }
+    }
+
+    auto* box = CustomMessageBox::selectable(this, tr("Confirm Folder Deletion"), text, QMessageBox::Warning,
+                                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (!indexes.isEmpty()) {
+        box->setDetailedText(tr("The following mods will be removed:") + "\n- " + modNames.join("\n- "));
+    }
+    if (box->exec() != QMessageBox::Yes) {
+        return;
+    }
+
+    if (!indexes.isEmpty()) {
+        auto affected = m_model->getAffectedMods(indexes, EnableAction::DISABLE);
+        if (!affected.isEmpty()) {
+            auto* depBox = CustomMessageBox::selectable(this, tr("Confirm Disable"),
+                                                        tr("The mods you are trying to delete are required by %1 mods.\n"
+                                                           "Do you want to disable them?")
+                                                            .arg(affected.length()),
+                                                        QMessageBox::Warning, QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel,
+                                                        QMessageBox::Cancel);
+            QString details = tr("The following mods depend on the mod(s) you want to remove:");
+            for (auto indx : affected) {
+                const Mod& mod = m_model->at(indx.row());
+                details += QString("\n- %1 (%2)").arg(mod.name(), mod.internalId());
+            }
+            depBox->setDetailedText(details);
+            const auto response = depBox->exec();
+            if (response == QMessageBox::Cancel) {
+                return;
+            }
+            if (response == QMessageBox::Yes) {
+                m_model->setResourceEnabled(affected, EnableAction::DISABLE);
+            }
+        }
+        m_model->deleteResources(indexes);
+    }
+
+    m_organization->deleteFolder(folderId);
+    syncScopeFromOrganization();
+    refreshFolders();
+    updateScopeUi();
+    updateCounts();
+    updateActions();
+}
+
+void ModFolderPage::deleteCurrentFolder()
+{
+    if (isFolderScope()) {
+        deleteFolder(m_scope);
+    }
+}
+
+void ModFolderPage::showFolderContextMenu(const QPoint& pos)
+{
+    auto* item = m_folderTree->itemAt(pos);
+    QMenu menu(this);
+
+    if (item && itemKind(item) == ModFolderItemKind::Folder) {
+        const auto folderId = itemFolderId(item);
+        const auto name = m_organization->folderName(folderId);
+        auto* newSubfolder = menu.addAction(tr("New Subfolder"));
+        connect(newSubfolder, &QAction::triggered, this, [this, folderId] { createFolder(folderId); });
+        auto* rename = menu.addAction(tr("Rename Folder"));
+        connect(rename, &QAction::triggered, this, [this, folderId] { renameFolder(folderId); });
+        auto* del = menu.addAction(tr("Delete Folder (%1)").arg(countModsInFolderSubtree(folderId)));
+        connect(del, &QAction::triggered, this, [this, folderId] { deleteFolder(folderId); });
+        menu.addSeparator();
+        auto* newTop = menu.addAction(tr("New Folder"));
+        connect(newTop, &QAction::triggered, this, [this] { createFolder(); });
+        Q_UNUSED(name);
+    } else {
+        auto* newFolder = menu.addAction(tr("New Folder"));
+        connect(newFolder, &QAction::triggered, this, [this] { createFolder(); });
+        if (item && itemKind(item) == ModFolderItemKind::All) {
+            auto* expandAll = menu.addAction(tr("Expand All"));
+            connect(expandAll, &QAction::triggered, this, [this] {
+                for (const auto& folder : m_organization->folders()) {
+                    m_expandedFolderIds.insert(folder.id);
+                }
+                refreshFolders();
+            });
+        }
+    }
+
+    menu.exec(m_folderTree->viewport()->mapToGlobal(pos));
+}
+
+/* -------------------------------------------------------------------------- */
+/*                             Scope and filtering                            */
+/* -------------------------------------------------------------------------- */
+
+bool ModFolderPage::isFolderScope() const
+{
+    return m_foldersEnabled && m_organization && !m_scope.isEmpty() && m_scope != ModFolderOrganization::POOL_SCOPE &&
+           m_organization->hasFolder(m_scope);
+}
+
+QString ModFolderPage::currentFolderId() const
+{
+    return isFolderScope() ? m_scope : QString();
+}
+
+void ModFolderPage::updateScopeFolderIds()
+{
+    m_scopeFolderIds.clear();
+    if (isFolderScope()) {
+        const auto ids = m_organization->subtreeIds(m_scope);
+        m_scopeFolderIds = QSet<QString>(ids.begin(), ids.end());
+    }
+}
+
+bool ModFolderPage::resourceInCurrentScope(const Resource& resource)
+{
+    if (!m_foldersEnabled || !m_organization || m_scope.isEmpty()) {
+        return true;
+    }
+    const auto folderId = m_organization->folderForResource(resource);
+    if (m_scope == ModFolderOrganization::POOL_SCOPE) {
+        return folderId.isEmpty();
+    }
+    return m_scopeFolderIds.contains(folderId);
+}
+
+QList<Resource*> ModFolderPage::resourcesInScope()
+{
+    if (!m_foldersEnabled || !m_organization || m_scope.isEmpty()) {
+        return m_model->allResources();
+    }
+    QList<Resource*> result;
+    for (Resource* resource : m_model->allResources()) {
+        if (resourceInCurrentScope(*resource)) {
+            result.append(resource);
+        }
+    }
+    return result;
+}
+
+QList<Mod*> ModFolderPage::modsInFolderSubtree(const QString& folderId)
+{
+    QList<Mod*> result;
+    if (!m_organization || !m_organization->hasFolder(folderId)) {
+        return result;
+    }
+    const auto ids = m_organization->subtreeIds(folderId);
+    const QSet<QString> set(ids.begin(), ids.end());
+    for (int i = 0; i < m_model->size(); ++i) {
+        Mod& mod = m_model->at(i);
+        if (set.contains(m_organization->folderForResource(mod))) {
+            result.append(&mod);
+        }
+    }
+    return result;
+}
+
+int ModFolderPage::countModsInFolderSubtree(const QString& folderId)
+{
+    return static_cast<int>(modsInFolderSubtree(folderId).size());
+}
+
+QSet<QString> ModFolderPage::currentResourceKeys()
+{
+    QSet<QString> keys;
+    for (Resource* resource : m_model->allResources()) {
+        const auto key = canonicalResourceKey(*resource);
+        if (!key.isEmpty()) {
+            keys.insert(key);
+        }
+    }
+    return keys;
+}
+
+QString ModFolderPage::canonicalResourceKey(const Resource& resource) const
+{
+    const auto metaKey = ModFolderOrganization::metadataKey(resource);
+    return metaKey.isEmpty() ? ModFolderOrganization::fileKey(resource) : metaKey;
+}
+
+void ModFolderPage::applyScopeFilter()
+{
+    if (!m_foldersEnabled) {
+        return;
+    }
+    if (auto* proxy = static_cast<ResourceFolderModel::ProxyModel*>(m_filterModel)) {
+        proxy->refreshFilter();
+    }
+}
+
+void ModFolderPage::selectScope(const QString& scope, bool save)
+{
+    if (!m_foldersEnabled || !m_organization) {
+        return;
+    }
+    auto normalized = scope;
+    if (normalized != ModFolderOrganization::POOL_SCOPE && !normalized.isEmpty() && !m_organization->hasFolder(normalized)) {
+        normalized.clear();
+    }
+    m_scope = normalized;
+    if (save) {
+        m_organization->setSelectedScope(normalized);
+    }
+    updateScopeFolderIds();
+    applyScopeFilter();
+
+    m_ui->treeView->clearSelection();
+    m_ui->treeView->setCurrentIndex(QModelIndex());
+    syncTreeSelection();
+
+    updateScopeUi();
+    updateCounts();
+    updateActions();
+}
+
+void ModFolderPage::syncScopeFromOrganization()
+{
+    if (!m_organization) {
+        m_scope.clear();
+    } else {
+        m_scope = m_organization->selectedScope();
+    }
+    updateScopeFolderIds();
+    applyScopeFilter();
+    m_ui->treeView->clearSelection();
+    m_ui->treeView->setCurrentIndex(QModelIndex());
+}
+
+void ModFolderPage::syncTreeSelection()
+{
+    if (!m_folderTree) {
+        return;
+    }
+    QTreeWidgetItem* target = nullptr;
+    for (int i = 0; i < m_folderTree->topLevelItemCount(); ++i) {
+        if ((target = findScopeItem(m_folderTree->topLevelItem(i), m_scope))) {
+            break;
+        }
+    }
+    if (!target) {
+        m_scope.clear();
+        updateScopeFolderIds();
+        if (m_folderTree->topLevelItemCount() > 0) {
+            target = m_folderTree->topLevelItem(0);
+        }
+    }
+    if (target && m_folderTree->currentItem() != target) {
+        QSignalBlocker blocker(m_folderTree);
+        m_folderTree->setCurrentItem(target);
+    }
+}
+
+void ModFolderPage::onFolderSelectionChanged(QTreeWidgetItem* current, QTreeWidgetItem* /*previous*/)
+{
+    if (m_refreshingFolders || !current || !m_foldersEnabled) {
+        return;
+    }
+    QString scope;
+    switch (itemKind(current)) {
+        case ModFolderItemKind::All:
+            scope.clear();
+            break;
+        case ModFolderItemKind::Pool:
+            scope = ModFolderOrganization::POOL_SCOPE;
+            break;
+        case ModFolderItemKind::Folder:
+            scope = itemFolderId(current);
+            break;
+    }
+    if (scope != m_scope) {
+        selectScope(scope);
+    }
+}
+
+void ModFolderPage::onFolderItemChanged(QTreeWidgetItem* item, int column)
+{
+    if (m_refreshingFolders || !item || column != 0 || !m_foldersEnabled) {
+        return;
+    }
+    if (itemKind(item) != ModFolderItemKind::Folder) {
+        return;
+    }
+    const auto folderId = itemFolderId(item);
+    auto state = item->checkState(0);
+    const auto previous = static_cast<Qt::CheckState>(item->data(0, ModFolderItemRoles::PreviousCheckState).toInt());
+    if (state == previous) {
+        // Not a checkbox change (e.g. a visual highlight update).
+        return;
+    }
+    if (state == Qt::PartiallyChecked) {
+        state = previous == Qt::Checked ? Qt::Unchecked : Qt::Checked;
+    }
+    if (state == Qt::PartiallyChecked) {
+        refreshFolders();
+        return;
+    }
+    toggleFolder(folderId, state == Qt::Checked);
+}
+
+void ModFolderPage::toggleFolder(const QString& folderId, bool enable)
+{
+    if (!m_foldersEnabled || !m_organization || !m_organization->hasFolder(folderId) || m_togglingFolder) {
+        return;
+    }
+    const auto subtree = m_organization->subtreeIds(folderId);
+    const QSet<QString> subtreeSet(subtree.begin(), subtree.end());
+
+    QModelIndexList indexes;
+    for (int i = 0; i < m_model->size(); ++i) {
+        Mod& mod = m_model->at(i);
+        if (!subtreeSet.contains(m_organization->folderForResource(mod))) {
+            continue;
+        }
+        if (mod.enabled() != enable) {
+            indexes.append(m_model->index(i, 0));
+        }
+    }
+
+    if (!indexes.isEmpty()) {
+        m_togglingFolder = true;
+        m_model->setResourceEnabled(indexes, enable ? EnableAction::ENABLE : EnableAction::DISABLE);
+        m_togglingFolder = false;
+    }
+    refreshFolders();
+    updateScopeUi();
+    updateCounts();
+    updateActions();
+}
+
+/* -------------------------------------------------------------------------- */
+/*                              Pending assignment                            */
+/* -------------------------------------------------------------------------- */
+
+void ModFolderPage::startPendingAssignment(const QString& targetFolderId, const QSet<QString>& knownKeys)
+{
+    m_pendingAssignment.knownKeys = knownKeys;
+    m_pendingAssignment.targetFolderId =
+        (m_organization && m_organization->hasFolder(targetFolderId)) ? targetFolderId : QString();
+    m_pendingAssignment.active = true;
+    m_pendingFinalize = false;
+}
+
+void ModFolderPage::processPendingAssignment()
+{
+    if (!m_pendingAssignment.active || !m_organization) {
+        return;
+    }
+    bool changed = false;
+    for (Resource* resource : m_model->allResources()) {
+        const auto key = canonicalResourceKey(*resource);
+        if (key.isEmpty() || m_pendingAssignment.knownKeys.contains(key)) {
+            continue;
+        }
+        m_pendingAssignment.knownKeys.insert(key);
+        m_organization->assignResource(*resource, m_pendingAssignment.targetFolderId);
+        changed = true;
+    }
+    if (m_pendingFinalize) {
+        clearPendingAssignment();
+    }
+    if (changed) {
+        applyScopeFilter();
+        refreshFolders();
+        updateScopeUi();
+        updateCounts();
+        updateActions();
+    }
+}
+
+void ModFolderPage::finishPendingAssignment()
+{
+    if (!m_foldersEnabled) {
+        m_model->update();
+        return;
+    }
+    if (!m_pendingAssignment.active) {
+        m_model->update();
+        return;
+    }
+    m_pendingFinalize = true;
+    m_model->update();
+}
+
+void ModFolderPage::clearPendingAssignment()
+{
+    m_pendingAssignment = {};
+    m_pendingFinalize = false;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                              Tree reconstruction                           */
+/* -------------------------------------------------------------------------- */
+
+void ModFolderPage::refreshFolders()
+{
+    if (!m_foldersEnabled || !m_folderTree || !m_organization) {
+        return;
+    }
+
+    struct FolderStats {
+        int total = 0;
+        int enabled = 0;
+    };
+    QHash<QString, FolderStats> stats;
+    int poolCount = 0;
+    for (Resource* resource : m_model->allResources()) {
+        auto folderId = m_organization->folderForResource(*resource);
+        if (folderId.isEmpty()) {
+            poolCount++;
+            continue;
+        }
+        // Count into the folder and all its ancestors.
+        QSet<QString> seen;
+        while (!folderId.isEmpty() && !seen.contains(folderId)) {
+            seen.insert(folderId);
+            auto& stat = stats[folderId];
+            stat.total++;
+            if (resource->enabled()) {
+                stat.enabled++;
+            }
+            const auto* folder = m_organization->folder(folderId);
+            folderId = folder ? folder->parentId : QString();
+        }
+    }
+
+    m_refreshingFolders = true;
+    QSignalBlocker blocker(m_folderTree);
+    m_folderTree->clearDropTarget();
+    m_folderTree->clear();
+
+    const auto disabledTextColor = m_folderTree->palette().color(QPalette::Disabled, QPalette::Text);
+
+    auto addItem = [&](QTreeWidgetItem* parent, ModFolderItemKind kind, const QString& id, const QString& name, int count, bool checked,
+                       Qt::CheckState checkState, bool hasCheckbox) {
+        QTreeWidgetItem* item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(m_folderTree);
+        item->setData(0, ModFolderItemRoles::Kind, static_cast<int>(kind));
+        if (!id.isEmpty()) {
+            item->setData(0, ModFolderItemRoles::FolderId, id);
+        }
+        Qt::ItemFlags flags = Qt::ItemIsSelectable | Qt::ItemIsEnabled;
+        if (kind == ModFolderItemKind::Folder) {
+            flags |= Qt::ItemIsUserCheckable | Qt::ItemIsDragEnabled;
+        }
+        item->setFlags(flags);
+        if (hasCheckbox) {
+            item->setCheckState(0, checkState);
+            item->setData(0, ModFolderItemRoles::PreviousCheckState, static_cast<int>(checkState));
+        }
+        item->setText(1, name);
+        const bool isOpen = kind == ModFolderItemKind::All || (kind == ModFolderItemKind::Folder);
+        item->setIcon(1, folderIcon(isOpen));
+        item->setText(2, QString::number(count));
+        item->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
+        item->setForeground(2, disabledTextColor);
+        Q_UNUSED(checked);
+        return item;
+    };
+
+    auto* allItem = addItem(nullptr, ModFolderItemKind::All, {}, tr("All Mods"), static_cast<int>(m_model->size()), true, Qt::Checked, false);
+    allItem->setIcon(1, folderIcon(true));
+
+    addItem(nullptr, ModFolderItemKind::Pool, {}, tr("No Folder"), poolCount, true, Qt::Checked, false);
+
+    std::function<QTreeWidgetItem*(const QString&, QTreeWidgetItem*)> addFolder = [&](const QString& id,
+                                                                                     QTreeWidgetItem* parentItem) -> QTreeWidgetItem* {
+        const auto* folder = m_organization->folder(id);
+        if (!folder) {
+            return nullptr;
+        }
+        const auto stat = stats.value(id);
+        Qt::CheckState checkState = Qt::Checked;
+        if (stat.total > 0 && stat.enabled == 0) {
+            checkState = Qt::Unchecked;
+        } else if (stat.total > 0 && stat.enabled < stat.total) {
+            checkState = Qt::PartiallyChecked;
+        }
+        const bool expanded = !m_treeInitialized || m_expandedFolderIds.contains(id);
+        auto* item = addItem(parentItem, ModFolderItemKind::Folder, id, folder->name, stat.total, stat.enabled == stat.total, checkState, true);
+        item->setIcon(1, folderIcon(expanded));
+        if (stat.total > 0 && stat.enabled == 0) {
+            QFont font = item->font(1);
+            font.setStrikeOut(true);
+            item->setFont(1, font);
+            item->setForeground(1, disabledTextColor);
+        }
+        for (const auto& childId : m_organization->childIds(id)) {
+            addFolder(childId, item);
+        }
+        item->setExpanded(expanded);
+        if (expanded) {
+            m_expandedFolderIds.insert(id);
+        }
+        return item;
+    };
+
+    for (const auto& topId : m_organization->childIds({})) {
+        addFolder(topId, nullptr);
+    }
+
+    if (!m_treeInitialized) {
+        for (const auto& folder : m_organization->folders()) {
+            m_expandedFolderIds.insert(folder.id);
+        }
+        m_treeInitialized = true;
+    }
+
+    m_refreshingFolders = false;
+
+    // Make sure the current scope still exists after the rebuild.
+    if (!m_scope.isEmpty() && m_scope != ModFolderOrganization::POOL_SCOPE && !m_organization->hasFolder(m_scope)) {
+        m_scope.clear();
+        m_organization->setSelectedScope(m_scope);
+        updateScopeFolderIds();
+        applyScopeFilter();
+    }
+    syncTreeSelection();
+}
+
+/* -------------------------------------------------------------------------- */
+/*                             Actions, counts, UI                           */
+/* -------------------------------------------------------------------------- */
+
+void ModFolderPage::updateActions()
+{
+    ExternalResourcesPage::updateActions();
+    if (!m_foldersEnabled || !m_organization) {
+        return;
+    }
+    const bool hasSelection = m_ui->treeView->selectionModel()->hasSelection();
+    if (!hasSelection && resourcesInScope().isEmpty()) {
+        m_ui->actionUpdateItem->setEnabled(false);
+    }
+    updateScopeUi();
+}
+
+void ModFolderPage::updateScopeUi()
+{
+    if (!m_foldersEnabled || !m_organization) {
+        return;
+    }
+    const bool folderScope = isFolderScope();
+    const auto folderName = folderScope ? m_organization->folderName(m_scope) : QString();
+    const int folderModCount = folderScope ? countModsInFolderSubtree(m_scope) : 0;
+
+    if (folderScope) {
+        m_ui->actionDownloadItem->setText(tr("Download to %1").arg(folderName));
+        m_ui->actionDownloadItem->setToolTip(tr("Download mods into the folder \"%1\"").arg(folderName));
+        m_ui->actionUpdateItem->setToolTip(
+            tr("Try to check or update all selected mods (all mods in \"%1\" if none are selected)").arg(folderName));
+    } else if (m_scope == ModFolderOrganization::POOL_SCOPE) {
+        m_ui->actionDownloadItem->setText(tr("Download Mods"));
+        m_ui->actionDownloadItem->setToolTip(tr("Download mods from online mod platforms"));
+        m_ui->actionUpdateItem->setToolTip(
+            tr("Try to check or update all selected mods (all mods without a folder if none are selected)"));
+    } else {
+        m_ui->actionDownloadItem->setText(tr("Download Mods"));
+        m_ui->actionDownloadItem->setToolTip(tr("Download mods from online mod platforms"));
+        m_ui->actionUpdateItem->setToolTip(tr("Try to check or update all selected mods (all mods if none are selected)"));
+    }
+
+    auto setActionVisible = [this](QAction* action, bool visible) {
+        if (!action) {
+            return;
+        }
+        m_ui->actionsToolbar->setActionVisible(action, visible);
+    };
+
+    setActionVisible(m_actionRenameFolder, folderScope);
+    if (m_actionRenameFolder) {
+        m_actionRenameFolder->setEnabled(folderScope);
+    }
+    setActionVisible(m_actionDeleteFolder, folderScope);
+    if (m_actionDeleteFolder) {
+        m_actionDeleteFolder->setEnabled(folderScope);
+        m_actionDeleteFolder->setText(folderScope ? tr("Delete Folder (%1)").arg(folderModCount) : tr("Delete Folder"));
+    }
+    setActionVisible(m_folderActionsSeparator, folderScope);
+}
+
+void ModFolderPage::updateCounts()
+{
+    if (!m_foldersEnabled || !m_organization) {
+        ExternalResourcesPage::updateCounts();
+        return;
+    }
+
+    auto selection = m_filterModel->mapSelectionToSource(m_ui->treeView->selectionModel()->selection()).indexes();
+    if (const auto selectedCount = std::count_if(selection.cbegin(), selection.cend(), [](auto v) { return v.column() == 0; });
+        selectedCount > 1) {
+        ExternalResourcesPage::updateCounts();
+        return;
+    }
+    if (!m_filterModel->filterRegularExpression().pattern().isEmpty()) {
+        ExternalResourcesPage::updateCounts();
+        return;
+    }
+
+    const auto resources = resourcesInScope();
+    const auto enabledCount = std::ranges::count_if(resources, [](Resource* res) { return res->enabled(); });
+
+    QString text;
+    if (m_scope.isEmpty()) {
+        if (resources.count() == enabledCount) {
+            text = tr("%1 installed and enabled").arg(resources.count());
+        } else {
+            text = tr("%1 installed, %2 enabled").arg(resources.count()).arg(enabledCount);
+        }
+    } else if (m_scope == ModFolderOrganization::POOL_SCOPE) {
+        if (resources.count() == enabledCount) {
+            text = tr("No folder: %1 installed and enabled").arg(resources.count());
+        } else {
+            text = tr("No folder: %1 installed, %2 enabled").arg(resources.count()).arg(enabledCount);
+        }
+    } else {
+        const auto name = m_organization->folderName(m_scope);
+        if (resources.count() == enabledCount) {
+            text = tr("Folder \"%1\": %2 installed and enabled").arg(name).arg(resources.count());
+        } else {
+            text = tr("Folder \"%1\": %2 installed, %3 enabled").arg(name).arg(resources.count()).arg(enabledCount);
+        }
+    }
+    m_ui->counts->setText(text);
+}
+
+/* -------------------------------------------------------------------------- */
+/*                              Other mod pages                              */
+/* -------------------------------------------------------------------------- */
 
 CoreModFolderPage::CoreModFolderPage(MinecraftInstance* inst, ModFolderModel* mods, QWidget* parent) : ModFolderPage(inst, mods, parent)
 {

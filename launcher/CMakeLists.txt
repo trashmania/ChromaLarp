@@ -319,6 +319,8 @@ set(MINECRAFT_SOURCES
     minecraft/mod/Resource.cpp
     minecraft/mod/ResourceFolderModel.h
     minecraft/mod/ResourceFolderModel.cpp
+    minecraft/mod/ModFolderOrganization.h
+    minecraft/mod/ModFolderOrganization.cpp
     minecraft/mod/DataPack.h
     minecraft/mod/DataPack.cpp
     minecraft/mod/DataPackFolderModel.h

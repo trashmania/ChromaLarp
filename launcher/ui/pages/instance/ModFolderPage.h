@@ -39,8 +39,62 @@
 #pragma once
 
 #include <QPointer>
+#include <QSet>
+#include <QTreeWidget>
+#include <memory>
+
 #include "ExternalResourcesPage.h"
+#include "minecraft/mod/ModFolderOrganization.h"
 #include "ui/dialogs/ResourceDownloadDialog.h"
+
+class ModFolderPage;
+class ModFolderModel;
+class Mod;
+class QAction;
+class QLabel;
+class QPushButton;
+class QToolButton;
+
+namespace ModFolderPageMime {
+inline constexpr const char* ModIds = "application/x-prism-mod-ids";
+inline constexpr const char* FolderId = "application/x-prism-mod-folder-id";
+}  // namespace ModFolderPageMime
+
+enum class ModFolderItemKind : int {
+    All = 0,
+    Pool = 1,
+    Folder = 2,
+};
+
+namespace ModFolderItemRoles {
+inline constexpr int Kind = Qt::UserRole;
+inline constexpr int FolderId = Qt::UserRole + 1;
+inline constexpr int PreviousCheckState = Qt::UserRole + 2;
+}  // namespace ModFolderItemRoles
+
+/// Tree widget used for the virtual folder panel. Handles drag & drop of mods
+/// from the mod list and of folders within the tree.
+class ModFolderTreeWidget : public QTreeWidget {
+   public:
+    explicit ModFolderTreeWidget(ModFolderPage* page, QWidget* parent = nullptr);
+    void clearDropTarget() { setDropTarget(nullptr); }
+
+   protected:
+    void startDrag(Qt::DropActions supportedActions) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dragLeaveEvent(QDragLeaveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+
+   private:
+    ModFolderPage* m_page;
+    QTreeWidgetItem* m_dropTarget = nullptr;
+
+    void setDropTarget(QTreeWidgetItem* item);
+    QString folderIdForItem(QTreeWidgetItem* item) const;
+    bool folderDropTarget(QTreeWidgetItem* item, QString* newParentId) const;
+};
 
 class ModFolderPage : public ExternalResourcesPage {
     Q_OBJECT
@@ -60,8 +114,22 @@ class ModFolderPage : public ExternalResourcesPage {
 
     virtual bool shouldDisplay() const override;
 
+    /* Folder panel API, used by ModFolderTreeWidget */
+    QString folderParentId(const QString& folderId) const;
+    bool canMoveFolder(const QString& folderId, const QString& newParentId) const;
+    bool isFolderDescendantOf(const QString& folderId, const QString& ancestorId) const;
+    void handleModDrop(const QStringList& resourceIds, const QString& targetFolderId);
+    bool handleFolderDrop(const QString& folderId, const QString& newParentId);
+    void createFolder(const QString& parentId = {});
+    void renameFolder(const QString& folderId);
+    void deleteFolder(const QString& folderId);
+    void renameCurrentFolder();
+    void deleteCurrentFolder();
+
    public slots:
     void updateFrame(const QModelIndex& current) override;
+    void updateActions() override;
+    void updateCounts() override;
 
    private slots:
     void removeItems(const QItemSelection& selection) override;
@@ -73,9 +141,72 @@ class ModFolderPage : public ExternalResourcesPage {
     void exportModMetadata();
     void changeModVersion();
 
+   private:
+    void setupFolderPanel();
+    void setupFolderActions();
+    void connectFolderSignals();
+    void refreshFolders();
+    void restoreTreeSelection();
+    void syncScopeFromOrganization();
+    void selectScope(const QString& scope, bool save = true);
+    void applyScopeFilter();
+    void updateScopeFolderIds();
+    void updateScopeUi();
+    bool isFolderScope() const;
+    QString currentFolderId() const;
+    bool resourceInCurrentScope(const Resource& resource);
+    QList<Resource*> resourcesInScope();
+    QList<Mod*> modsInFolderSubtree(const QString& folderId);
+    int countModsInFolderSubtree(const QString& folderId);
+    QSet<QString> currentResourceKeys();
+    QString canonicalResourceKey(const Resource& resource) const;
+    Resource* findResourceByInternalId(const QString& internalId);
+    void processPendingAssignment();
+    void startPendingAssignment(const QString& targetFolderId, const QSet<QString>& knownKeys);
+    void finishPendingAssignment();
+    void clearPendingAssignment();
+    void onFolderSelectionChanged(QTreeWidgetItem* current, QTreeWidgetItem* previous);
+    void onFolderItemChanged(QTreeWidgetItem* item, int column);
+    void showFolderContextMenu(const QPoint& pos);
+    void toggleFolder(const QString& folderId, bool enable);
+    void syncTreeSelection();
+    QIcon folderIcon(bool open) const;
+
    protected:
     ModFolderModel* m_model;
     QPointer<ResourceDownload::ResourceDownloadDialog> m_downloadDialog;
+
+   private:
+    bool m_foldersEnabled = false;
+    std::unique_ptr<ModFolderOrganization> m_organization;
+    QWidget* m_folderPanel = nullptr;
+    ModFolderTreeWidget* m_folderTree = nullptr;
+    QLabel* m_folderHint = nullptr;
+    QToolButton* m_newFolderToolButton = nullptr;
+    QPushButton* m_newFolderButton = nullptr;
+
+    QAction* m_actionRenameFolder = nullptr;
+    QAction* m_actionDeleteFolder = nullptr;
+    QAction* m_folderActionsSeparator = nullptr;
+
+    QString m_scope;
+    QSet<QString> m_scopeFolderIds;
+    QSet<QString> m_expandedFolderIds;
+    bool m_treeInitialized = false;
+    bool m_refreshingFolders = false;
+    bool m_togglingFolder = false;
+
+    // Tracks mods that appear while a download/update/dependency operation runs,
+    // so they can be assigned to the folder that initiated the operation.
+    struct PendingAssignment {
+        QSet<QString> knownKeys;
+        QString targetFolderId;
+        bool active = false;
+    };
+    PendingAssignment m_pendingAssignment;
+    bool m_pendingFinalize = false;
+    QSet<QString> m_downloadBeforeKeys;
+    QString m_downloadTargetFolder;
 };
 
 class CoreModFolderPage : public ModFolderPage {

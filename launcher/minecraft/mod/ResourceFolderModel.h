@@ -6,6 +6,7 @@
 #include <QSortFilterProxyModel>
 #include <QThread>
 #include <QTreeView>
+#include <functional>
 
 #include "Resource.h"
 #include "tasks/ConcurrentTask.h"
@@ -154,6 +155,7 @@ class ResourceFolderModel : public QAbstractListModel {
     /// flags, mostly to support drag&drop
     Qt::ItemFlags flags(const QModelIndex& index) const override;
     QStringList mimeTypes() const override;
+    QMimeData* mimeData(const QModelIndexList& indexes) const override;
     [[nodiscard]] bool dropMimeData(const QMimeData* data, Qt::DropAction action, int row, int column, const QModelIndex& parent) override;
 
     [[nodiscard]] bool validateIndex(const QModelIndex& index) const;
@@ -186,9 +188,20 @@ class ResourceFolderModel : public QAbstractListModel {
        public:
         explicit ProxyModel(QObject* parent = nullptr) : QSortFilterProxyModel(parent) {}
 
+        /// Adds an extra predicate on top of the built-in text filter.
+        void setExtraFilter(std::function<bool(const Resource&)> filter)
+        {
+            m_extraFilter = std::move(filter);
+            invalidateFilter();
+        }
+        void refreshFilter() { invalidateFilter(); }
+
        protected:
         bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override;
         bool lessThan(const QModelIndex& sourceLeft, const QModelIndex& sourceRight) const override;
+
+       private:
+        std::function<bool(const Resource&)> m_extraFilter;
     };
 
     QString instDirPath() const;

@@ -196,4 +196,18 @@ void WideBar::removeAction(QAction* action)
     m_entries.erase(iter);
 }
 
+void WideBar::setActionVisible(QAction* action, bool visible)
+{
+    auto iter = getMatching(action);
+    if (iter == m_entries.end())
+        return;
+
+    if (iter->menu_action != nullptr) {
+        iter->menu_action->setVisible(visible);
+    }
+    if (iter->bar_action != nullptr) {
+        iter->bar_action->setVisible(visible);
+    }
+}
+
 #include "WideBar.moc"

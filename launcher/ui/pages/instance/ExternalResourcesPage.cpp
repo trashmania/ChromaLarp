@@ -104,9 +104,9 @@ ExternalResourcesPage::ExternalResourcesPage(MinecraftInstance* instance, Resour
         updateFrame(current);
     });
 
-    connect(selectionModel, &QItemSelectionModel::selectionChanged, this, &ExternalResourcesPage::updateCounts);
-    connect(model, &ResourceFolderModel::updateFinished, this, &ExternalResourcesPage::updateCounts);
-    connect(model, &ResourceFolderModel::parseFinished, this, &ExternalResourcesPage::updateCounts);
+    connect(selectionModel, &QItemSelectionModel::selectionChanged, this, [this] { updateCounts(); });
+    connect(model, &ResourceFolderModel::updateFinished, this, [this] { updateCounts(); });
+    connect(model, &ResourceFolderModel::parseFinished, this, [this] { updateCounts(); });
     updateCounts();
 
     connect(selectionModel, &QItemSelectionModel::selectionChanged, this, [this] { updateActions(); });

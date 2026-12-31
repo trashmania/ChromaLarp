@@ -68,8 +68,9 @@ class ExternalResourcesPage : public QMainWindow, public BasePage {
     void lockUpdates();
     void unlockUpdates();
 
+    virtual void updateCounts();
+
    private:
-    void updateCounts();
     void resizeEnabledColumn();
 
    protected:

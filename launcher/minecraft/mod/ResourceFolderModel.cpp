@@ -467,7 +467,7 @@ Qt::ItemFlags ResourceFolderModel::flags(const QModelIndex& index) const
     Qt::ItemFlags defaultFlags = QAbstractListModel::flags(index);
     auto flags = defaultFlags | Qt::ItemIsDropEnabled;
     if (index.isValid()) {
-        flags |= Qt::ItemIsUserCheckable;
+        flags |= Qt::ItemIsUserCheckable | Qt::ItemIsDragEnabled;
     }
     return flags;
 }
@@ -475,8 +475,30 @@ Qt::ItemFlags ResourceFolderModel::flags(const QModelIndex& index) const
 QStringList ResourceFolderModel::mimeTypes() const
 {
     QStringList types;
-    types << "text/uri-list";
+    types << "text/uri-list" << "application/x-prism-mod-ids";
     return types;
+}
+
+QMimeData* ResourceFolderModel::mimeData(const QModelIndexList& indexes) const
+{
+    auto* mime = new QMimeData();
+    QStringList ids;
+    QSet<int> seenRows;
+    for (const auto& index : indexes) {
+        if (!index.isValid()) {
+            continue;
+        }
+        const int row = index.row();
+        if (row < 0 || row >= m_resources.size() || seenRows.contains(row)) {
+            continue;
+        }
+        seenRows.insert(row);
+        ids.append(m_resources.at(row)->internalId());
+    }
+    if (!ids.isEmpty()) {
+        mime->setData("application/x-prism-mod-ids", ids.join('\n').toUtf8());
+    }
+    return mime;
 }
 
 bool ResourceFolderModel::dropMimeData(const QMimeData* data,
@@ -913,7 +935,13 @@ bool ResourceFolderModel::ProxyModel::filterAcceptsRow(int sourceRow, [[maybe_un
 
     const auto& resource = model->at(sourceRow);
 
-    return resource.applyFilter(filterRegularExpression());
+    if (!resource.applyFilter(filterRegularExpression())) {
+        return false;
+    }
+    if (m_extraFilter && !m_extraFilter(resource)) {
+        return false;
+    }
+    return true;
 }
 
 bool ResourceFolderModel::ProxyModel::lessThan(const QModelIndex& sourceLeft, const QModelIndex& sourceRight) const
