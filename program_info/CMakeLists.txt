@@ -8,7 +8,17 @@ if(UNIX)
     endif()
 endif()
 
-set(Launcher_CommonName "PrismLauncher") # keep data/config folder compatibility
+set(Launcher_CommonName "PrismLauncher") # CMake target/name compatibility
+if(WIN32)
+    # Windows installer must be a clean ChromaLarp with its own data directory.
+    set(Launcher_DataName "ChromaLarp")
+    set(Launcher_ConfigFile "chromalarp.cfg" PARENT_SCOPE)
+else()
+    # Keep existing PrismLauncher data/config directory on Linux/macOS.
+    set(Launcher_DataName "PrismLauncher")
+    set(Launcher_ConfigFile "prismlauncher.cfg" PARENT_SCOPE)
+endif()
+set(Launcher_DataName "${Launcher_DataName}" PARENT_SCOPE)
 set(Launcher_DisplayName "ChromaLarp")
 set(Launcher_AppID "org.chromalarp.ChromaLarp")
 set(Launcher_Domain "prismlauncher.org")
@@ -25,7 +35,6 @@ set(Launcher_Copyright "© 2026 ChromaLarp")
 set(Launcher_Copyright_Mac "© 2026 ChromaLarp" PARENT_SCOPE)
 set(Launcher_Copyright "${Launcher_Copyright}" PARENT_SCOPE)
 set(Launcher_UserAgent "ChromaLarp/${Launcher_VERSION_NAME}" PARENT_SCOPE)
-set(Launcher_ConfigFile "prismlauncher.cfg" PARENT_SCOPE) # preserve existing user settings
 set(Launcher_AppID "${Launcher_AppID}" PARENT_SCOPE)
 set(Launcher_SVGFileName "${Launcher_SVGFileName}" PARENT_SCOPE)
 

@@ -41,7 +41,7 @@ const Config BuildConfig;
 Config::Config()
 {
     // Name and copyright
-    LAUNCHER_NAME = "@Launcher_Name@";
+    LAUNCHER_NAME = "@Launcher_DataName@";
     LAUNCHER_APP_BINARY_NAME = "@Launcher_APP_BINARY_NAME@";
     LAUNCHER_DISPLAYNAME = "@Launcher_DisplayName@";
     LAUNCHER_COPYRIGHT = "@Launcher_Copyright@";
