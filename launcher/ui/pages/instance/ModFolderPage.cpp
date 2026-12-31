@@ -597,10 +597,11 @@ void ModFolderPage::setupFolderPanel()
     auto* splitter = new QSplitter(Qt::Horizontal, this);
     splitter->setObjectName("modFoldersSplitter");
     splitter->setChildrenCollapsible(false);
-    splitter->setHandleWidth(5);
+    splitter->setHandleWidth(6);
+    // Invisible drag hitbox: no visible strip between the folder panel and list.
     splitter->setStyleSheet(QStringLiteral(
-        "QSplitter::handle { background-color: palette(mid); }"
-        "QSplitter::handle:hover { background-color: palette(highlight); }"));
+        "QSplitter::handle { background-color: transparent; }"
+        "QSplitter::handle:hover { background-color: transparent; }"));
 
     auto* listPanel = new QWidget(splitter);
     listPanel->setObjectName("modListPanel");
