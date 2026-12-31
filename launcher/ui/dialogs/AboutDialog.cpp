@@ -54,8 +54,7 @@ QString getCreditsHtml()
     QString fileContent = QString::fromUtf8(dataFile.readAll());
     dataFile.close();
 
-    return fileContent.arg(QObject::tr("%1 Developers").arg(BuildConfig.LAUNCHER_DISPLAYNAME), QObject::tr("MultiMC Developers"),
-                           QObject::tr("With special thanks to"));
+    return fileContent.arg(QObject::tr("With special thanks to"));
 }
 
 QString getLicenseHtml()
@@ -87,7 +86,7 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent), ui(new Ui::AboutDia
     QString lhtml = getLicenseHtml();
     ui->licenseText->setHtml(StringUtils::htmlListPatch(lhtml));
 
-    ui->urlLabel->setOpenExternalLinks(true);
+    ui->urlLabel->setVisible(false);
 
     ui->icon->setPixmap(APPLICATION->logo().pixmap(64));
     ui->title->setText(launcherName);
@@ -114,8 +113,6 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent), ui(new Ui::AboutDia
     else
         ui->channelLabel->setVisible(false);
 
-    QString urlText("<html><head/><body><p><a href=\"%1\">%1</a></p></body></html>");
-    ui->urlLabel->setText(urlText.arg(BuildConfig.LAUNCHER_GIT));
 
     ui->copyLabel->setText(BuildConfig.LAUNCHER_COPYRIGHT);
 

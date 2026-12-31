@@ -1,7 +1,7 @@
-## Prism Launcher
+## ChromaLarp
 
-     Prism Launcher - Minecraft Launcher
-     Copyright (C) 2022-2026 Prism Launcher Contributors
+     ChromaLarp - Minecraft Launcher
+     Copyright (C) 2022-2026 ChromaLarp Contributors
 
      This program is free software: you can redistribute it and/or modify
      it under the terms of the GNU General Public License as published by
@@ -18,7 +18,7 @@
     This file incorporates work covered by the following copyright and
     permission notice:
 
-         Copyright 2013-2021 MultiMC Contributors
+         Copyright 2013-2021 ChromaLarp Contributors
 
          Licensed under the Apache License, Version 2.0 (the "License");
          you may not use this file except in compliance with the License.
@@ -32,10 +32,10 @@
          See the License for the specific language governing permissions and
          limitations under the License.
 
-## PolyMC
+## ChromaLarp
 
-     PolyMC - Minecraft Launcher
-     Copyright (C) 2021-2022 PolyMC Contributors
+     ChromaLarp - Minecraft Launcher
+     Copyright (C) 2021-2022 ChromaLarp Contributors
 
      This program is free software: you can redistribute it and/or modify
      it under the terms of the GNU General Public License as published by
@@ -52,7 +52,7 @@
     This file incorporates work covered by the following copyright and
     permission notice:
 
-         Copyright 2013-2021 MultiMC Contributors
+         Copyright 2013-2021 ChromaLarp Contributors
 
          Licensed under the Apache License, Version 2.0 (the "License");
          you may not use this file except in compliance with the License.
@@ -214,8 +214,8 @@
 
 ## launcher (`libraries/launcher`)
 
-     PolyMC - Minecraft Launcher
-     Copyright (C) 2021-2022 PolyMC Contributors
+     ChromaLarp - Minecraft Launcher
+     Copyright (C) 2021-2022 ChromaLarp Contributors
 
      This program is free software: you can redistribute it and/or modify
      it under the terms of the GNU General Public License as published by
@@ -249,7 +249,7 @@
     This file incorporates work covered by the following copyright and
     permission notice:
 
-         Copyright 2013-2021 MultiMC Contributors
+         Copyright 2013-2021 ChromaLarp Contributors
 
          Licensed under the Apache License, Version 2.0 (the "License");
          you may not use this file except in compliance with the License.
