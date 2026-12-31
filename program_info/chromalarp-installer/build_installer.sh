@@ -19,6 +19,13 @@ cp -a "$DIST"/. "$STAGE"/
 rm -f "$STAGE/portable.txt"
 cp "$REPO_ROOT/program_info/chromalarp.ico" "$STAGE/assets/chromalarp.ico"
 
+# Always ship the complete Qt imageformats plugin set (Modrinth serves WebP
+# icons, so a missing qwebp.dll makes mod icons blank on Windows).
+if [[ -d "$DEPS/Qt/plugins/imageformats" ]]; then
+    mkdir -p "$STAGE/imageformats"
+    cp -a "$DEPS/Qt/plugins/imageformats/." "$STAGE/imageformats/"
+fi
+
 python3 "$SCRIPT_DIR/gen_art.py" "$STAGE/art-png"
 python3 - "$STAGE/art-png" "$STAGE/assets" <<'PY'
 import glob, os, sys

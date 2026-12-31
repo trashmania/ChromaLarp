@@ -64,7 +64,7 @@ cd ChromaLarp
 Или одной командой (скрипт также приложен к релизу):
 
 ```bash
-curl -fsSL https://github.com/trashmania/ChromaLarp/releases/download/v12.0.0/install-arch.sh -o install-arch.sh
+curl -fsSL https://github.com/trashmania/ChromaLarp/releases/latest/download/install-arch.sh -o install-arch.sh
 bash install-arch.sh
 ```
 
