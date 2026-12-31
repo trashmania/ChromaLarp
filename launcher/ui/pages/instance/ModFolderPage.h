@@ -162,7 +162,10 @@ class ModFolderPage : public ExternalResourcesPage {
     QString canonicalResourceKey(const Resource& resource) const;
     Resource* findResourceByInternalId(const QString& internalId);
     void processPendingAssignment();
-    void startPendingAssignment(const QString& targetFolderId, const QSet<QString>& knownKeys);
+    void startPendingAssignment(const QString& targetFolderId,
+                                const QSet<QString>& knownKeys,
+                                const QSet<QString>& dependencyFiles = {});
+    QString ensureDependenciesFolder();
     void finishPendingAssignment();
     void clearPendingAssignment();
     void onFolderSelectionChanged(QTreeWidgetItem* current, QTreeWidgetItem* previous);
@@ -200,6 +203,7 @@ class ModFolderPage : public ExternalResourcesPage {
     // so they can be assigned to the folder that initiated the operation.
     struct PendingAssignment {
         QSet<QString> knownKeys;
+        QSet<QString> dependencyFiles;
         QString targetFolderId;
         bool active = false;
     };

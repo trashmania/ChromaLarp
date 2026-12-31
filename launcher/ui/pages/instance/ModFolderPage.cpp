@@ -85,6 +85,7 @@
 #include "minecraft/mod/Mod.h"
 #include "minecraft/mod/ModFolderModel.h"
 #include "minecraft/mod/ModFolderOrganization.h"
+#include "ResourceDownloadTask.h"
 
 #include "tasks/ConcurrentTask.h"
 #include "tasks/Task.h"
@@ -106,6 +107,27 @@ QString itemFolderId(const QTreeWidgetItem* item)
         return {};
     }
     return item->data(0, ModFolderItemRoles::FolderId).toString();
+}
+
+QString normalizedFileName(QString fileName)
+{
+    if (fileName.endsWith(".disabled")) {
+        fileName.chop(9);
+    }
+    return fileName;
+}
+
+template <typename TaskPtrList>
+QSet<QString> dependencyFileNames(const TaskPtrList& tasks)
+{
+    QSet<QString> result;
+    for (const auto& task : tasks) {
+        auto* resourceTask = dynamic_cast<ResourceDownloadTask*>(task.data());
+        if (resourceTask != nullptr && resourceTask->isDependency()) {
+            result.insert(normalizedFileName(resourceTask->getFilename()));
+        }
+    }
+    return result;
 }
 
 QTreeWidgetItem* findScopeItem(QTreeWidgetItem* item, const QString& scope)
@@ -192,6 +214,7 @@ class ModFoldersTranslator : public QTranslator {
             { QStringLiteral("\nThe game is currently running, which may cause crashes."),
               QStringLiteral("\nИгра сейчас запущена — это может вызвать сбои.") },
             { QStringLiteral("The following mods will be removed:"), QStringLiteral("Будут удалены следующие моды:") },
+            { QStringLiteral("Dependencies"), QStringLiteral("Зависимости") },
         };
         const auto it = translations.constFind(QString::fromUtf8(sourceText));
         return it == translations.constEnd() ? QString() : it.value();
@@ -734,8 +757,15 @@ void ModFolderPage::downloadMods()
 void ModFolderPage::downloadDialogFinished(int result)
 {
     if (result != 0) {
+        QList<ResourceDownload::ResourceDownloadDialog::DownloadTaskPtr> downloadTasks;
+        if (m_downloadDialog) {
+            downloadTasks = m_downloadDialog->getTasks();
+        } else {
+            qWarning() << "ResourceDownloadDialog vanished before we could collect tasks!";
+        }
+
         if (m_foldersEnabled) {
-            startPendingAssignment(m_downloadTargetFolder, m_downloadBeforeKeys);
+            startPendingAssignment(m_downloadTargetFolder, m_downloadBeforeKeys, dependencyFileNames(downloadTasks));
         }
 
         ConcurrentTask tasks(tr("Download Mods"), APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
@@ -748,12 +778,8 @@ void ModFolderPage::downloadDialogFinished(int result)
             }
         });
 
-        if (m_downloadDialog) {
-            for (auto& task : m_downloadDialog->getTasks()) {
-                tasks.addTask(task);
-            }
-        } else {
-            qWarning() << "ResourceDownloadDialog vanished before we could collect tasks!";
+        for (const auto& task : downloadTasks) {
+            tasks.addTask(task);
         }
 
         ProgressDialog loadDialog(this);
@@ -847,8 +873,9 @@ void ModFolderPage::updateMods(bool includeDeps, std::vector<ModPlatform::Indexe
     }
 
     if (updateDialog.exec() != 0) {
+        const auto updateTasks = updateDialog.getTasks();
         if (m_foldersEnabled) {
-            startPendingAssignment(currentFolderId(), currentResourceKeys());
+            startPendingAssignment(currentFolderId(), currentResourceKeys(), dependencyFileNames(updateTasks));
         }
 
         ConcurrentTask tasks("Download Mods", APPLICATION->settings()->get("NumberOfConcurrentDownloads").toInt());
@@ -861,7 +888,7 @@ void ModFolderPage::updateMods(bool includeDeps, std::vector<ModPlatform::Indexe
             }
         });
 
-        for (const auto& task : updateDialog.getTasks()) {
+        for (const auto& task : updateTasks) {
             tasks.addTask(task);
         }
 
@@ -1509,13 +1536,41 @@ void ModFolderPage::toggleFolder(const QString& folderId, bool enable)
 /*                              Pending assignment                            */
 /* -------------------------------------------------------------------------- */
 
-void ModFolderPage::startPendingAssignment(const QString& targetFolderId, const QSet<QString>& knownKeys)
+void ModFolderPage::startPendingAssignment(const QString& targetFolderId,
+                                          const QSet<QString>& knownKeys,
+                                          const QSet<QString>& dependencyFiles)
 {
     m_pendingAssignment.knownKeys = knownKeys;
+    m_pendingAssignment.dependencyFiles = dependencyFiles;
     m_pendingAssignment.targetFolderId =
         (m_organization && m_organization->hasFolder(targetFolderId)) ? targetFolderId : QString();
     m_pendingAssignment.active = true;
     m_pendingFinalize = false;
+}
+
+QString ModFolderPage::ensureDependenciesFolder()
+{
+    if (!m_organization) {
+        return {};
+    }
+    const QString desired = tr("Dependencies");
+    const QStringList aliases = { desired, QStringLiteral("Dependencies"), QString::fromUtf8("Зависимости") };
+    for (const auto& folder : m_organization->folders()) {
+        if (!folder.parentId.isEmpty()) {
+            continue;
+        }
+        for (const auto& alias : aliases) {
+            if (folder.name.compare(alias, Qt::CaseInsensitive) == 0) {
+                m_expandedFolderIds.insert(folder.id);
+                return folder.id;
+            }
+        }
+    }
+    const auto id = m_organization->createFolder(m_organization->uniqueName({}, desired), {});
+    if (!id.isEmpty()) {
+        m_expandedFolderIds.insert(id);
+    }
+    return id;
 }
 
 void ModFolderPage::processPendingAssignment()
@@ -1530,7 +1585,11 @@ void ModFolderPage::processPendingAssignment()
             continue;
         }
         m_pendingAssignment.knownKeys.insert(key);
-        m_organization->assignResource(*resource, m_pendingAssignment.targetFolderId);
+        QString targetFolder = m_pendingAssignment.targetFolderId;
+        if (m_pendingAssignment.dependencyFiles.contains(ModFolderOrganization::normalizedFileName(*resource))) {
+            targetFolder = ensureDependenciesFolder();
+        }
+        m_organization->assignResource(*resource, targetFolder);
         changed = true;
     }
     if (m_pendingFinalize) {
