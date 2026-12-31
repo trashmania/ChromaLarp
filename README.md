@@ -7,6 +7,8 @@
 
 # ChromaLarp
 
+**Ветка `linux` (приоритетная):** Linux/Arch-сборка. Windows-установщик и portable-сборка также доступны в релизах и в ветке `windows`.
+
 **ChromaLarp** — неофициальный форк [Prism Launcher](https://github.com/PrismLauncher/PrismLauncher) / MultiMC для Minecraft.
 Проект не связан с Prism Launcher, MultiMC, Mojang, Microsoft или их партнёрами и не одобрен ими.
 
