@@ -252,8 +252,14 @@ void appDebugOutput(QtMsgType type, const QMessageLogContext& context, const QSt
         out += QChar::LineFeed;
     }
 
+#if defined(Q_OS_WIN)
+    const QByteArray consoleOut = out.toLocal8Bit();
+    fwrite(consoleOut.constData(), 1, consoleOut.size(), stderr);
+    fflush(stderr);
+#else
     QTextStream(stderr) << out.toLocal8Bit();
     fflush(stderr);
+#endif
 }
 
 std::tuple<QDateTime, QString, QString, QString, QString> readLockFile(const QString& path)

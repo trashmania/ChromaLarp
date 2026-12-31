@@ -43,6 +43,7 @@
 #include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QSet>
+#include <QProcess>
 #include <QPushButton>
 #include <QTextDocument>
 #include <QTreeWidget>
@@ -201,6 +202,12 @@ void showInFileManager(const QString& filePath)
     }
     const QString folder = info.absolutePath();
     QDir().mkpath(folder);
+#if defined(Q_OS_WIN)
+    const QString nativePath = QDir::toNativeSeparators(info.absoluteFilePath());
+    if (QProcess::startDetached(QStringLiteral("explorer.exe"), { QStringLiteral("/select,"), nativePath })) {
+        return;
+    }
+#endif
 #if defined(WITH_QTDBUS)
     if (QDBusConnection::sessionBus().isConnected()) {
         QDBusMessage message = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.FileManager1"),
@@ -1241,7 +1248,12 @@ void InstanceLogsPage::openSelectedFile()
     }
     const QString path = m_list->selectedItems().first()->data(0, Qt::UserRole).toString();
     if (!path.isEmpty() && QFileInfo::exists(path)) {
-        DesktopServices::openPath(QFileInfo(path), false);
+        if (!DesktopServices::openPath(QFileInfo(path), false)) {
+#if defined(Q_OS_WIN)
+            // No association for .log files: fall back to classic Notepad.
+            QProcess::startDetached(QStringLiteral("notepad.exe"), { QDir::toNativeSeparators(path) });
+#endif
+        }
     }
 }
 

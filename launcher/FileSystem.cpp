@@ -69,7 +69,7 @@
 #include <winnls.h>
 #include <string>
 // for ShellExecute
-#include <Shellapi.h>
+#include <shellapi.h>
 #include <objbase.h>
 #include <shlobj.h>
 #else
