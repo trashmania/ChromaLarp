@@ -51,8 +51,6 @@ class ModFolderPage;
 class ModFolderModel;
 class Mod;
 class QAction;
-class QLabel;
-class QPushButton;
 class QToolButton;
 
 namespace ModFolderPageMime {
@@ -184,9 +182,7 @@ class ModFolderPage : public ExternalResourcesPage {
     std::unique_ptr<ModFolderOrganization> m_organization;
     QWidget* m_folderPanel = nullptr;
     ModFolderTreeWidget* m_folderTree = nullptr;
-    QLabel* m_folderHint = nullptr;
     QToolButton* m_newFolderToolButton = nullptr;
-    QPushButton* m_newFolderButton = nullptr;
 
     QAction* m_actionRenameFolder = nullptr;
     QAction* m_actionDeleteFolder = nullptr;

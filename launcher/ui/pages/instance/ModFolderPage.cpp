@@ -62,6 +62,7 @@
 #include <QMimeData>
 #include <QPalette>
 #include <QPushButton>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QSortFilterProxyModel>
 #include <QStyle>
@@ -587,20 +588,6 @@ void ModFolderPage::setupFolderPanel()
     m_folderTree = new ModFolderTreeWidget(this, m_folderPanel);
     layout->addWidget(m_folderTree, 1);
 
-    m_folderHint = new QLabel(tr("Drag mods into folders, between folders, or back to No Folder. One mod belongs to one folder."),
-                              m_folderPanel);
-    m_folderHint->setWordWrap(true);
-    QPalette hintPalette = m_folderHint->palette();
-    hintPalette.setColor(QPalette::WindowText, hintPalette.color(QPalette::Disabled, QPalette::WindowText));
-    m_folderHint->setPalette(hintPalette);
-    layout->addWidget(m_folderHint);
-
-    m_newFolderButton = new QPushButton(tr("New Folder"), m_folderPanel);
-    if (!addIcon.isNull()) {
-        m_newFolderButton->setIcon(addIcon);
-    }
-    layout->addWidget(m_newFolderButton);
-
     m_ui->gridLayout->addWidget(m_folderPanel, 1, 0, 4, 1);
 }
 
@@ -636,8 +623,15 @@ void ModFolderPage::connectFolderSignals()
         }
     });
     connect(m_folderTree, &QWidget::customContextMenuRequested, this, &ModFolderPage::showFolderContextMenu);
-    connect(m_newFolderButton, &QPushButton::clicked, this, [this] { createFolder(); });
     connect(m_newFolderToolButton, &QToolButton::clicked, this, [this] { createFolder(); });
+
+    auto* renameShortcut = new QShortcut(QKeySequence(Qt::Key_F2), m_folderTree);
+    renameShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(renameShortcut, &QShortcut::activated, this, &ModFolderPage::renameCurrentFolder);
+
+    auto* deleteShortcut = new QShortcut(QKeySequence::Delete, m_folderTree);
+    deleteShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(deleteShortcut, &QShortcut::activated, this, &ModFolderPage::deleteCurrentFolder);
 
     auto onModelChanged = [this] {
         if (m_togglingFolder) {
@@ -1140,6 +1134,7 @@ void ModFolderPage::createFolder(const QString& parentId)
     }
     refreshFolders();
     selectScope(id);
+    m_folderTree->setFocus();
 }
 
 void ModFolderPage::renameFolder(const QString& folderId)
