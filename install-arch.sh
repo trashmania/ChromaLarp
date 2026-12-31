@@ -27,6 +27,7 @@ DEPS=(
     base-devel git cmake ninja extra-cmake-modules
     qt6-base qt6-networkauth qt6-svg qt6-imageformats qt6-translations
     cmark libarchive tomlplusplus qrencode zlib libpng libxml2
+    jdk17-openjdk
 )
 
 missing=()
@@ -75,12 +76,29 @@ else
     if [[ -w "$PREFIX_PARENT" ]]; then INSTALL_SUDO=""; else INSTALL_SUDO="$SUDO"; fi
 fi
 
+# Java-исходники upstream собираются с -source/-target 7, что поддерживает JDK 17,
+# но уже не поддерживают новые JDK (25+). Предпочитаем JDK 17.
+JDK_DIR=""
+for candidate in /usr/lib/jvm/java-17-openjdk /usr/lib/jvm/java-17-openjdk-* /usr/lib/jvm/java-11-openjdk /usr/lib/jvm/java-8-openjdk; do
+    if [[ -x "$candidate/bin/javac" && -x "$candidate/bin/java" && -x "$candidate/bin/jar" ]]; then
+        JDK_DIR="$candidate"
+        break
+    fi
+done
+if [[ -z "$JDK_DIR" ]]; then
+    JDK_DIR="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
+fi
+echo "==> JDK для сборки: $JDK_DIR ($("$JDK_DIR/bin/javac" -version 2>&1))"
+
 echo "==> Конфигурирую сборку (Release)"
 cmake -S "$SRC_DIR" -B "$BUILD_DIR" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" \
     -DLauncher_BUILD_PLATFORM=archlinux \
-    -DLauncher_ENABLE_JAVA_DOWNLOADER=OFF
+    -DLauncher_ENABLE_JAVA_DOWNLOADER=OFF \
+    -DJava_JAVA_EXECUTABLE="$JDK_DIR/bin/java" \
+    -DJava_JAVAC_EXECUTABLE="$JDK_DIR/bin/javac" \
+    -DJava_JAR_EXECUTABLE="$JDK_DIR/bin/jar"
 
 echo "==> Собираю ($JOBS потоков)"
 cmake --build "$BUILD_DIR" -j "$JOBS"
