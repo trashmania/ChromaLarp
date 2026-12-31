@@ -22,6 +22,10 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
+#if defined(WITH_QTDBUS)
+#include <QDBusConnection>
+#include <QDBusMessage>
+#endif
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -83,6 +87,13 @@ class InstanceLogsTranslator : public QTranslator {
             { QStringLiteral("Server logs"), QStringLiteral("Серверные") },
             { QStringLiteral("Recent logs"), QStringLiteral("Последние логи") },
             { QStringLiteral("Open Folder"), QStringLiteral("Открыть папку") },
+            { QStringLiteral("Open Log"), QStringLiteral("Открыть лог") },
+            { QStringLiteral("Open the selected log in the default application"),
+              QStringLiteral("Открыть выбранный лог в приложении по умолчанию") },
+            { QStringLiteral("Show in Folder"), QStringLiteral("Показать в папке") },
+            { QStringLiteral("Open the folder containing the selected log"),
+              QStringLiteral("Открыть папку с выбранным логом") },
+            { QStringLiteral("Opening mcdoctor.ai in the browser..."), QStringLiteral("Открываю mcdoctor.ai в браузере...") },
             { QStringLiteral("Delete Selected"), QStringLiteral("Удалить выбранные") },
             { QStringLiteral("Clear Logs"), QStringLiteral("Очистить логи") },
             { QStringLiteral("Name"), QStringLiteral("Имя") },
@@ -129,8 +140,8 @@ class InstanceLogsTranslator : public QTranslator {
                              "first, or open mcdoctor.ai in a browser and sign in."),
               QStringLiteral("mcdoctor.ai отклонил лог: он слишком большой для гостевого анализа. Сначала нажмите «Сжать до "
                              "1.5 МБ» или откройте mcdoctor.ai в браузере и войдите в аккаунт.") },
-            { QStringLiteral("mcdoctor.ai rate limit reached. Try again later, or open mcdoctor.ai in a browser."),
-              QStringLiteral("Достигнут лимит mcdoctor.ai. Попробуйте позже или откройте mcdoctor.ai в браузере.") },
+            { QStringLiteral("mcdoctor.ai rate limit reached. Try again later."),
+              QStringLiteral("Достигнут лимит mcdoctor.ai. Попробуйте позже.") },
             { QStringLiteral("mcdoctor.ai requires an account for this analysis. Open mcdoctor.ai in a browser to sign in."),
               QStringLiteral("Для этого анализа mcdoctor.ai нужен аккаунт. Откройте mcdoctor.ai в браузере и войдите.") },
             { QStringLiteral("mcdoctor.ai returned an error (HTTP %1): %2"),
@@ -179,6 +190,30 @@ bool readLogContent(const QString& path, QByteArray& data, QString& error)
         return false;
     }
     return true;
+}
+
+void showInFileManager(const QString& filePath)
+{
+    QFileInfo info(filePath);
+    if (!info.exists()) {
+        return;
+    }
+    const QString folder = info.absolutePath();
+    QDir().mkpath(folder);
+#if defined(WITH_QTDBUS)
+    if (QDBusConnection::sessionBus().isConnected()) {
+        QDBusMessage message = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.FileManager1"),
+                                                              QStringLiteral("/org/freedesktop/FileManager1"),
+                                                              QStringLiteral("org.freedesktop.FileManager1"),
+                                                              QStringLiteral("ShowItems"));
+        message << QStringList{ QUrl::fromLocalFile(info.absoluteFilePath()).toString() } << QString();
+        const QDBusMessage reply = QDBusConnection::sessionBus().call(message, QDBus::Block, 1000);
+        if (reply.type() == QDBusMessage::ReplyMessage) {
+            return;
+        }
+    }
+#endif
+    DesktopServices::openPath(folder, true);
 }
 
 QString uploadNameForLog(const QString& path)
@@ -418,7 +453,7 @@ CompressedLog compressLogForMcDoctor(const QByteArray& rawData, qsizetype maxByt
 
     // Obvious vanilla/rendering/resource initialization noise.
     static const QRegularExpression vanillaNoise(QStringLiteral(
-        R"((?i)(?:\breloading resource ?manager\b|\bloaded \d+ (?:recipes|advancements|tags)\b|\bstitching\b|\btexture atlas\b|\bsound engine\b|\bopenal\b|\bnarrator\b|\blwjgl\b|\bbackend library\b|\bsetting user\b|\benvironment:\s|\blanguage:\s|\b(?:textures?|models?|atlas|recipes?|tags?|advancements?|loot tables?|biomes?|dimensions?|registr(?:y|ies)|capabilit(?:y|ies)|sounds?|music|fonts?|shaders?|resource packs?|screens?|window|display|keybinds?|gamerenderer|rendersystem)\b)"));
+        R"((?i)(?:\breloading resource ?manager\b|\bloaded \d+ (?:recipes|advancements|tags)\b|\bstitching\b|\btexture atlas\b|\bsound engine\b|\bopenal\b|\bnarrator\b|\blwjgl\b|\bbackend library\b|\bsetting user\b|\benvironment:\s|\blanguage:\s|\b(?:textures?|models?|atlas|recipes?|tags?|advancements?|loot tables?|biomes?|dimensions?|registr(?:y|ies)|capabilit(?:y|ies)|sounds?|music|fonts?|shaders?|resource packs?|screens?|window|display|keybinds?|gamerenderer|rendersystem)\b))"));
     // Broader initialization / bookkeeping lines used only when still over the limit.
     static const QRegularExpression initNoise(QStringLiteral(
         R"((?i)(?:\b(?:loading|loaded|unloading|initializ\w*|register(?:ing|ed)?|starting|started|preparing|prepared|setting up|set up|setup|creat(?:ing|ed)|generat(?:ing|ed)|scanning|discover(?:ing|ed|y)?|reading|parsing|configur\w*|enabling|disabled?|enabled?|relo(?:ading|aded)|stitch(?:ing|ed)|baking|baked|collect(?:ing|ed)|mapping|resolv(?:ing|ed)|found|construct(?:ing|ed)|inject(?:ing|ed)|appl(?:ying|ied)|patch(?:ing|ed)|transform(?:ing|ed)|compil(?:ing|ed)|index(?:ing|ed)|preload(?:ing|ed)?|warming|bootstrap\w*|search(?:ing|ed)|check(?:ing|ed)|verif(?:ying|ied)|validat(?:ing|ed)|launch(?:ing|ed)?|allocat(?:ing|ed)|bind(?:ing|ing)?|saving|saved|opening|opened|closing|closed)\b))"));
@@ -539,6 +574,7 @@ class McDoctorAnalyzeTask : public Task {
     explicit McDoctorAnalyzeTask(QString path) : m_path(std::move(path)) { setAbortable(true); }
 
     QString reportHtml() const { return m_reportHtml; }
+    bool shouldOpenBrowserFallback() const { return m_browserFallback; }
 
     bool abort() override
     {
@@ -603,11 +639,13 @@ class McDoctorAnalyzeTask : public Task {
             const auto error = reply->error();
 
             if (status == 0 && error != QNetworkReply::NoError) {
+                m_browserFallback = true;
                 emitFailed(InstanceLogsPage::tr("mcdoctor.ai request failed: %1").arg(reply->errorString()));
                 return;
             }
 
             if (status != 200) {
+                m_browserFallback = true;
                 const QString errorText = stripHtmlToText(QString::fromUtf8(body)).trimmed();
                 if (status == 413 || errorText.contains("too large", Qt::CaseInsensitive) ||
                     errorText.contains("exceeds", Qt::CaseInsensitive) || errorText.contains("1.5 MB", Qt::CaseInsensitive)) {
@@ -615,8 +653,7 @@ class McDoctorAnalyzeTask : public Task {
                         "mcdoctor.ai rejected the log: it is too large for guest analysis. Use \"Compress to 1.5 MB\" "
                         "first, or open mcdoctor.ai in a browser and sign in."));
                 } else if (status == 429 || errorText.contains("limit", Qt::CaseInsensitive)) {
-                    emitFailed(InstanceLogsPage::tr(
-                        "mcdoctor.ai rate limit reached. Try again later, or open mcdoctor.ai in a browser."));
+                    emitFailed(InstanceLogsPage::tr("mcdoctor.ai rate limit reached. Try again later."));
                 } else if (status == 401 || status == 402) {
                     emitFailed(InstanceLogsPage::tr(
                         "mcdoctor.ai requires an account for this analysis. Open mcdoctor.ai in a browser to sign in."));
@@ -630,6 +667,7 @@ class McDoctorAnalyzeTask : public Task {
 
             const QString html = QString::fromUtf8(body).trimmed();
             if (!html.contains(QLatin1String("<h3"), Qt::CaseInsensitive)) {
+                m_browserFallback = true;
                 const QString errorText = stripHtmlToText(html).trimmed();
                 if (!errorText.isEmpty()) {
                     emitFailed(InstanceLogsPage::tr("mcdoctor.ai returned an error: %1").arg(errorText));
@@ -647,6 +685,7 @@ class McDoctorAnalyzeTask : public Task {
     QString m_path;
     QString m_reportHtml;
     QNetworkReply* m_reply = nullptr;
+    bool m_browserFallback = false;
 };
 
 QString buildMcDoctorReportHtml(const QString& reportHtml, const QString& logName)
@@ -732,6 +771,14 @@ InstanceLogsPage::InstanceLogsPage(BaseInstance* instance, QWidget* parent) : QW
     topLayout->addWidget(m_filterCombo);
     topLayout->addStretch();
 
+    m_showInFolderButton = new QPushButton(tr("Show in Folder"), this);
+    m_showInFolderButton->setToolTip(tr("Open the folder containing the selected log"));
+    topLayout->addWidget(m_showInFolderButton);
+
+    m_openLogButton = new QPushButton(tr("Open Log"), this);
+    m_openLogButton->setToolTip(tr("Open the selected log in the default application"));
+    topLayout->addWidget(m_openLogButton);
+
     m_openFolderButton = new QPushButton(tr("Open Folder"), this);
     m_openFolderButton->setToolTip(tr("Open the logs folder in the system file manager."));
     topLayout->addWidget(m_openFolderButton);
@@ -779,6 +826,8 @@ InstanceLogsPage::InstanceLogsPage(BaseInstance* instance, QWidget* parent) : QW
     layout->addLayout(bottomLayout);
 
     connect(m_filterCombo, &QComboBox::currentIndexChanged, this, [this] { applyFilter(); });
+    connect(m_showInFolderButton, &QPushButton::clicked, this, &InstanceLogsPage::showSelectedInFolder);
+    connect(m_openLogButton, &QPushButton::clicked, this, &InstanceLogsPage::openSelectedFile);
     connect(m_openFolderButton, &QPushButton::clicked, this, &InstanceLogsPage::openLogsFolder);
     connect(m_compressButton, &QPushButton::clicked, this, &InstanceLogsPage::compressSelected);
     connect(m_analyzeButton, &QPushButton::clicked, this, &InstanceLogsPage::analyzeSelected);
@@ -939,6 +988,12 @@ void InstanceLogsPage::updateButtons()
     const bool hasSelection = m_list && !m_list->selectedItems().isEmpty();
     const bool hasLogs = !m_entries.isEmpty();
     const bool singleSelection = m_list && m_list->selectedItems().size() == 1;
+    if (m_showInFolderButton) {
+        m_showInFolderButton->setEnabled(singleSelection);
+    }
+    if (m_openLogButton) {
+        m_openLogButton->setEnabled(singleSelection);
+    }
     if (m_compressButton) {
         m_compressButton->setEnabled(singleSelection);
     }
@@ -1145,8 +1200,16 @@ void InstanceLogsPage::analyzeSelected()
             return;
         }
         const auto reason = taskPtr->failReason();
+        const bool browserFallback = taskPtr->shouldOpenBrowserFallback();
+        if (browserFallback) {
+            DesktopServices::openUrl(QUrl(QStringLiteral("https://mcdoctor.ai/")));
+        }
         if (!reason.isEmpty()) {
-            QMessageBox::warning(this, tr("MCDoctor analysis failed"), reason);
+            QString message = reason;
+            if (browserFallback) {
+                message += QStringLiteral("\n\n") + tr("Opening mcdoctor.ai in the browser...");
+            }
+            QMessageBox::warning(this, tr("MCDoctor analysis failed"), message);
         }
         return;
     }
@@ -1165,6 +1228,28 @@ void InstanceLogsPage::analyzeSelected()
     reportFile.write(buildMcDoctorReportHtml(reportHtml, logName).toUtf8());
     reportFile.close();
     DesktopServices::openUrl(QUrl::fromLocalFile(reportPath));
+}
+
+void InstanceLogsPage::openSelectedFile()
+{
+    if (!m_list || m_list->selectedItems().size() != 1) {
+        return;
+    }
+    const QString path = m_list->selectedItems().first()->data(0, Qt::UserRole).toString();
+    if (!path.isEmpty() && QFileInfo::exists(path)) {
+        DesktopServices::openPath(QFileInfo(path), false);
+    }
+}
+
+void InstanceLogsPage::showSelectedInFolder()
+{
+    if (!m_list || m_list->selectedItems().size() != 1) {
+        return;
+    }
+    const QString path = m_list->selectedItems().first()->data(0, Qt::UserRole).toString();
+    if (!path.isEmpty()) {
+        showInFileManager(path);
+    }
 }
 
 void InstanceLogsPage::openLogsFolder()
@@ -1225,6 +1310,10 @@ void InstanceLogsPage::retranslate()
         tr("Remove extra whitespace and initialization noise, save a compressed log copy no larger than 1.5 MB"));
     m_analyzeButton->setText(tr("Analyze with mcdoctor.ai"));
     m_analyzeButton->setToolTip(tr("Upload the selected log to mcdoctor.ai and open the report in the browser"));
+    m_showInFolderButton->setText(tr("Show in Folder"));
+    m_showInFolderButton->setToolTip(tr("Open the folder containing the selected log"));
+    m_openLogButton->setText(tr("Open Log"));
+    m_openLogButton->setToolTip(tr("Open the selected log in the default application"));
     m_openFolderButton->setText(tr("Open Folder"));
     m_openFolderButton->setToolTip(tr("Open the logs folder in the system file manager."));
     m_deleteSelectedButton->setText(tr("Delete Selected"));
