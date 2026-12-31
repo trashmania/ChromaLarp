@@ -109,6 +109,13 @@ class InstanceLogsTranslator : public QTranslator {
             { QStringLiteral("Analyze with mcdoctor.ai"), QStringLiteral("Анализировать с mcdoctor.ai") },
             { QStringLiteral("Upload the selected log to mcdoctor.ai and open the report in the browser"),
               QStringLiteral("Загрузить выбранный лог на mcdoctor.ai и открыть отчёт в браузере") },
+            { QStringLiteral("Compress to 1.5 MB"), QStringLiteral("Сжать до 1.5 МБ") },
+            { QStringLiteral("Remove extra whitespace and initialization noise, save a compressed log copy no larger than 1.5 MB"),
+              QStringLiteral("Убрать лишние пробелы и шум инициализации, сохранить копию лога не больше 1.5 МБ") },
+            { QStringLiteral("Log compression"), QStringLiteral("Сжатие лога") },
+            { QStringLiteral("Compressed log saved: %1\n%2 → %3\nLines: %4 → %5"),
+              QStringLiteral("Сжатый лог сохранён: %1\n%2 → %3\nСтрок: %4 → %5") },
+            { QStringLiteral("Could not save compressed log: %1"), QStringLiteral("Не удалось сохранить сжатый лог: %1") },
             { QStringLiteral("MCDoctor analysis failed"), QStringLiteral("Ошибка анализа MCDoctor") },
             { QStringLiteral("Reading log..."), QStringLiteral("Чтение лога…") },
             { QStringLiteral("Uploading log to mcdoctor.ai..."), QStringLiteral("Загрузка лога на mcdoctor.ai…") },
@@ -117,10 +124,10 @@ class InstanceLogsTranslator : public QTranslator {
             { QStringLiteral("Could not decompress log file: %1"), QStringLiteral("Не удалось распаковать лог: %1") },
             { QStringLiteral("The log is empty."), QStringLiteral("Лог пуст.") },
             { QStringLiteral("mcdoctor.ai request failed: %1"), QStringLiteral("Запрос к mcdoctor.ai не удался: %1") },
-            { QStringLiteral("mcdoctor.ai rejected the log: it is too large for guest analysis. Try a smaller log, or open "
-                             "mcdoctor.ai in a browser and sign in."),
-              QStringLiteral("mcdoctor.ai отклонил лог: он слишком большой для гостевого анализа. Возьмите лог поменьше или "
-                             "откройте mcdoctor.ai в браузере и войдите в аккаунт.") },
+            { QStringLiteral("mcdoctor.ai rejected the log: it is too large for guest analysis. Use \"Compress to 1.5 MB\" "
+                             "first, or open mcdoctor.ai in a browser and sign in."),
+              QStringLiteral("mcdoctor.ai отклонил лог: он слишком большой для гостевого анализа. Сначала нажмите «Сжать до "
+                             "1.5 МБ» или откройте mcdoctor.ai в браузере и войдите в аккаунт.") },
             { QStringLiteral("mcdoctor.ai rate limit reached. Try again later, or open mcdoctor.ai in a browser."),
               QStringLiteral("Достигнут лимит mcdoctor.ai. Попробуйте позже или откройте mcdoctor.ai в браузере.") },
             { QStringLiteral("mcdoctor.ai requires an account for this analysis. Open mcdoctor.ai in a browser to sign in."),
@@ -146,6 +153,176 @@ QString stripHtmlToText(const QString& html)
     return doc.toPlainText();
 }
 
+constexpr qsizetype MCDOCTOR_MAX_LOG_BYTES = 1500000;
+
+bool readLogContent(const QString& path, QByteArray& data, QString& error)
+{
+    QFile file(path);
+    if (!file.open(QFile::ReadOnly)) {
+        error = InstanceLogsPage::tr("Could not open log file: %1").arg(path);
+        return false;
+    }
+    data = file.readAll();
+    file.close();
+
+    if (path.endsWith(QLatin1String(".gz"), Qt::CaseInsensitive)) {
+        QByteArray uncompressed;
+        if (!GZip::unzip(data, uncompressed)) {
+            error = InstanceLogsPage::tr("Could not decompress log file: %1").arg(QFileInfo(path).fileName());
+            return false;
+        }
+        data = uncompressed;
+    }
+    if (data.trimmed().isEmpty()) {
+        error = InstanceLogsPage::tr("The log is empty.");
+        return false;
+    }
+    return true;
+}
+
+QString uploadNameForLog(const QString& path)
+{
+    QString name = QFileInfo(path).fileName();
+    if (name.endsWith(QLatin1String(".log.gz"), Qt::CaseInsensitive)) {
+        name.chop(3);
+    } else if (name.endsWith(QLatin1String(".gz"), Qt::CaseInsensitive)) {
+        name.chop(3);
+        name += QStringLiteral(".log");
+    }
+    name.replace('"', '_');
+    return name;
+}
+
+bool isHighPriorityLogLine(const QString& line)
+{
+    static const QRegularExpression high(
+        QStringLiteral(R"((?i)\b(error|errors|exception|exceptions|fatal|crash|crashed|fail|failed|failure|warn|warning|severe|panic|caught|throwing|throw|unable|could not|couldn't|invalid|missing|incompatible|conflict|refused|denied|broken|corrupt|traceback|caused by|suppressed|unsupported|unrecognized|outofmemory|timeout|timed out|not found|no such|unsatisfied|noclassdeffound|classnotfound|nosuchmethod|nosuchfield|stack ?trace)\b)"));
+    static const QRegularExpression crashReport(
+        QStringLiteral(R"((?i)^(description:|time:|minecraft version:|java version:|operating system:|launched version:|java vm name:|-- ))"));
+    return line.contains(high) || line.startsWith(QLatin1String("at ")) || line.contains(QLatin1String(".java:")) ||
+           line.startsWith(QLatin1String("Caused by:")) || line.startsWith(QLatin1String("Suppressed:")) ||
+           crashReport.match(line).hasMatch();
+}
+
+struct CompressedLog {
+    QByteArray data;
+    int totalLines = 0;
+    int keptLines = 0;
+};
+
+CompressedLog compressLogForMcDoctor(const QByteArray& rawData, qsizetype maxBytes = MCDOCTOR_MAX_LOG_BYTES)
+{
+    static const QRegularExpression ansi(QStringLiteral(R"(\x1B\[[0-9;?]*[ -/]*[@-~])"));
+    static const QRegularExpression whitespace(QStringLiteral(R"(\s+)"));
+
+    // Obvious vanilla/rendering/resource initialization noise.
+    static const QRegularExpression vanillaNoise(QStringLiteral(
+        R"((?i)(?:\breloading resource ?manager\b|\bloaded \d+ (?:recipes|advancements|tags)\b|\bstitching\b|\btexture atlas\b|\bsound engine\b|\bopenal\b|\bnarrator\b|\blwjgl\b|\bbackend library\b|\bsetting user\b|\benvironment:\s|\blanguage:\s|\b(?:textures?|models?|atlas|recipes?|tags?|advancements?|loot tables?|biomes?|dimensions?|registr(?:y|ies)|capabilit(?:y|ies)|sounds?|music|fonts?|shaders?|resource packs?|screens?|window|display|keybinds?|gamerenderer|rendersystem)\b)"));
+    // Broader initialization / bookkeeping lines used only when still over the limit.
+    static const QRegularExpression initNoise(QStringLiteral(
+        R"((?i)(?:\b(?:loading|loaded|unloading|initializ\w*|register(?:ing|ed)?|starting|started|preparing|prepared|setting up|set up|setup|creat(?:ing|ed)|generat(?:ing|ed)|scanning|discover(?:ing|ed|y)?|reading|parsing|configur\w*|enabling|disabled?|enabled?|relo(?:ading|aded)|stitch(?:ing|ed)|baking|baked|collect(?:ing|ed)|mapping|resolv(?:ing|ed)|found|construct(?:ing|ed)|inject(?:ing|ed)|appl(?:ying|ied)|patch(?:ing|ed)|transform(?:ing|ed)|compil(?:ing|ed)|index(?:ing|ed)|preload(?:ing|ed)?|warming|bootstrap\w*|search(?:ing|ed)|check(?:ing|ed)|verif(?:ying|ied)|validat(?:ing|ed)|launch(?:ing|ed)?|allocat(?:ing|ed)|bind(?:ing|ing)?|saving|saved|opening|opened|closing|closed)\b))"));
+
+    struct Line {
+        QString text;
+        bool highPriority = false;
+    };
+
+    const auto normalizedLines = QString::fromUtf8(rawData).split(QLatin1Char('\n'));
+    QList<Line> lines;
+    lines.reserve(normalizedLines.size());
+    for (QString line : normalizedLines) {
+        line.remove(ansi);
+        line.replace(whitespace, QStringLiteral(" "));
+        line = line.trimmed();
+        if (line.isEmpty()) {
+            continue;
+        }
+        lines.append({ std::move(line), false });
+    }
+    const int totalLines = lines.size();
+    for (auto& line : lines) {
+        line.highPriority = isHighPriorityLogLine(line.text);
+    }
+
+    auto lineCost = [](const QString& text) { return text.toUtf8().size() + 1; };
+    auto totalCost = [&lineCost](const QList<Line>& list) {
+        qsizetype total = 0;
+        for (const auto& line : list) {
+            total += lineCost(line.text);
+        }
+        return total;
+    };
+
+    auto filterNoise = [](const QList<Line>& input, const QRegularExpression& noise) {
+        QList<Line> output;
+        output.reserve(input.size());
+        for (const auto& line : input) {
+            if (line.highPriority || !noise.match(line.text).hasMatch()) {
+                output.append(line);
+            }
+        }
+        return output;
+    };
+
+    lines = filterNoise(lines, vanillaNoise);
+    if (totalCost(lines) > maxBytes) {
+        lines = filterNoise(lines, initNoise);
+    }
+
+    QStringList kept;
+    if (totalCost(lines) <= maxBytes) {
+        kept.reserve(lines.size());
+        for (const auto& line : lines) {
+            kept.append(line.text);
+        }
+    } else {
+        // Keep all important lines (from the end if even they don't fit), then fill the
+        // remaining budget with context lines from the end of the log (crash area).
+        QList<bool> keep(lines.size(), false);
+        qsizetype budget = maxBytes;
+        for (int i = static_cast<int>(lines.size()) - 1; i >= 0; --i) {
+            if (!lines.at(i).highPriority) {
+                continue;
+            }
+            const qsizetype cost = lineCost(lines.at(i).text);
+            if (cost <= budget) {
+                keep[i] = true;
+                budget -= cost;
+            }
+        }
+        for (int i = static_cast<int>(lines.size()) - 1; i >= 0; --i) {
+            if (lines.at(i).highPriority) {
+                continue;
+            }
+            const qsizetype cost = lineCost(lines.at(i).text);
+            if (cost <= budget) {
+                keep[i] = true;
+                budget -= cost;
+            }
+        }
+        for (int i = 0; i < lines.size(); ++i) {
+            if (keep.at(i)) {
+                kept.append(lines.at(i).text);
+            }
+        }
+        if (kept.isEmpty() && !lines.isEmpty()) {
+            kept.append(lines.last().text);
+        }
+    }
+
+    QByteArray result = kept.join(QLatin1Char('\n')).toUtf8();
+    if (result.size() > maxBytes) {
+        result.truncate(maxBytes);
+        while (!result.isEmpty() && (static_cast<unsigned char>(result.back()) & 0xC0) == 0x80) {
+            result.chop(1);
+        }
+        if (!result.isEmpty() && (static_cast<unsigned char>(result.back()) & 0x80) != 0) {
+            result.chop(1);
+        }
+    }
+    return { std::move(result), totalLines, static_cast<int>(kept.size()) };
+}
+
 class McDoctorAnalyzeTask : public Task {
    public:
     explicit McDoctorAnalyzeTask(QString path) : m_path(std::move(path)) { setAbortable(true); }
@@ -167,33 +344,13 @@ class McDoctorAnalyzeTask : public Task {
     void executeTask() override
     {
         setStatus(InstanceLogsPage::tr("Reading log..."));
-        QFile file(m_path);
-        if (!file.open(QFile::ReadOnly)) {
-            emitFailed(InstanceLogsPage::tr("Could not open log file: %1").arg(m_path));
+        QByteArray data;
+        QString error;
+        if (!readLogContent(m_path, data, error)) {
+            emitFailed(error);
             return;
         }
-        QByteArray data = file.readAll();
-        file.close();
-
-        QString uploadName = QFileInfo(m_path).fileName();
-        if (uploadName.endsWith(QLatin1String(".gz"), Qt::CaseInsensitive)) {
-            QByteArray uncompressed;
-            if (!GZip::unzip(data, uncompressed)) {
-                emitFailed(InstanceLogsPage::tr("Could not decompress log file: %1").arg(uploadName));
-                return;
-            }
-            data = uncompressed;
-            if (uploadName.endsWith(QLatin1String(".log.gz"), Qt::CaseInsensitive)) {
-                uploadName.chop(3);
-            } else {
-                uploadName += QStringLiteral(".log");
-            }
-        }
-        if (data.trimmed().isEmpty()) {
-            emitFailed(InstanceLogsPage::tr("The log is empty."));
-            return;
-        }
-        uploadName.replace('"', '_');
+        const QString uploadName = uploadNameForLog(m_path);
 
         QNetworkRequest request(QUrl(QStringLiteral("https://mcdoctor.ai/analyze")));
         request.setHeader(QNetworkRequest::UserAgentHeader, APPLICATION->getUserAgent().toUtf8());
@@ -244,8 +401,8 @@ class McDoctorAnalyzeTask : public Task {
                 if (status == 413 || errorText.contains("too large", Qt::CaseInsensitive) ||
                     errorText.contains("exceeds", Qt::CaseInsensitive) || errorText.contains("1.5 MB", Qt::CaseInsensitive)) {
                     emitFailed(InstanceLogsPage::tr(
-                        "mcdoctor.ai rejected the log: it is too large for guest analysis. Try a smaller log, or open mcdoctor.ai "
-                        "in a browser and sign in."));
+                        "mcdoctor.ai rejected the log: it is too large for guest analysis. Use \"Compress to 1.5 MB\" "
+                        "first, or open mcdoctor.ai in a browser and sign in."));
                 } else if (status == 429 || errorText.contains("limit", Qt::CaseInsensitive)) {
                     emitFailed(InstanceLogsPage::tr(
                         "mcdoctor.ai rate limit reached. Try again later, or open mcdoctor.ai in a browser."));
@@ -392,6 +549,11 @@ InstanceLogsPage::InstanceLogsPage(BaseInstance* instance, QWidget* parent) : QW
     bottomLayout->addWidget(m_countLabel);
     bottomLayout->addStretch();
 
+    m_compressButton = new QPushButton(tr("Compress to 1.5 MB"), this);
+    m_compressButton->setToolTip(
+        tr("Remove extra whitespace and initialization noise, save a compressed log copy no larger than 1.5 MB"));
+    bottomLayout->addWidget(m_compressButton);
+
     m_analyzeButton = new QPushButton(tr("Analyze with mcdoctor.ai"), this);
     m_analyzeButton->setToolTip(tr("Upload the selected log to mcdoctor.ai and open the report in the browser"));
     bottomLayout->addWidget(m_analyzeButton);
@@ -407,6 +569,7 @@ InstanceLogsPage::InstanceLogsPage(BaseInstance* instance, QWidget* parent) : QW
 
     connect(m_filterCombo, &QComboBox::currentIndexChanged, this, [this] { applyFilter(); });
     connect(m_openFolderButton, &QPushButton::clicked, this, &InstanceLogsPage::openLogsFolder);
+    connect(m_compressButton, &QPushButton::clicked, this, &InstanceLogsPage::compressSelected);
     connect(m_analyzeButton, &QPushButton::clicked, this, &InstanceLogsPage::analyzeSelected);
     connect(m_deleteSelectedButton, &QPushButton::clicked, this, &InstanceLogsPage::deleteSelected);
     connect(m_clearLogsButton, &QPushButton::clicked, this, &InstanceLogsPage::clearLogs);
@@ -564,9 +727,13 @@ void InstanceLogsPage::updateButtons()
 {
     const bool hasSelection = m_list && !m_list->selectedItems().isEmpty();
     const bool hasLogs = !m_entries.isEmpty();
+    const bool singleSelection = m_list && m_list->selectedItems().size() == 1;
+    if (m_compressButton) {
+        m_compressButton->setEnabled(singleSelection);
+    }
     if (m_analyzeButton) {
         // The site analyzes a single log at a time.
-        m_analyzeButton->setEnabled(m_list && m_list->selectedItems().size() == 1);
+        m_analyzeButton->setEnabled(singleSelection);
     }
     if (m_deleteSelectedButton) {
         m_deleteSelectedButton->setEnabled(hasSelection);
@@ -677,6 +844,74 @@ void InstanceLogsPage::clearLogs()
     refresh();
 }
 
+void InstanceLogsPage::compressSelected()
+{
+    if (!m_list || m_list->selectedItems().size() != 1) {
+        return;
+    }
+    auto* item = m_list->selectedItems().first();
+    const QString path = item->data(0, Qt::UserRole).toString();
+    if (path.isEmpty() || !QFileInfo::exists(path)) {
+        return;
+    }
+
+    QByteArray rawData;
+    QString error;
+    if (!readLogContent(path, rawData, error)) {
+        QMessageBox::warning(this, tr("Log compression"), error);
+        return;
+    }
+
+    const CompressedLog compressed = compressLogForMcDoctor(rawData);
+    if (compressed.data.isEmpty()) {
+        QMessageBox::warning(this, tr("Log compression"), tr("The log is empty."));
+        return;
+    }
+
+    const QFileInfo sourceInfo(path);
+    QString baseName = sourceInfo.fileName();
+    if (baseName.endsWith(QLatin1String(".log.gz"), Qt::CaseInsensitive)) {
+        baseName.chop(7);
+    } else if (baseName.endsWith(QLatin1String(".log"), Qt::CaseInsensitive)) {
+        baseName.chop(4);
+    } else if (baseName.endsWith(QLatin1String(".gz"), Qt::CaseInsensitive)) {
+        baseName.chop(3);
+    }
+    if (baseName.endsWith(QLatin1String(".compressed"), Qt::CaseInsensitive)) {
+        baseName.chop(11);
+    }
+    const QString outputPath = sourceInfo.dir().filePath(baseName + QStringLiteral(".compressed.log"));
+
+    QFile output(outputPath);
+    if (!output.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        QMessageBox::warning(this, tr("Log compression"), tr("Could not save compressed log: %1").arg(output.errorString()));
+        return;
+    }
+    output.write(compressed.data);
+    output.close();
+
+    refresh();
+    const QString relativeOutput = QDir(m_logsRoot).relativeFilePath(outputPath);
+    for (int i = 0; i < m_list->topLevelItemCount(); ++i) {
+        auto* newItem = m_list->topLevelItem(i);
+        if (newItem->data(0, Qt::UserRole + 1).toString() == relativeOutput) {
+            m_list->setCurrentItem(newItem);
+            newItem->setSelected(true);
+            m_list->scrollToItem(newItem);
+            break;
+        }
+    }
+    updateButtons();
+
+    QMessageBox::information(
+        this, tr("Log compression"),
+        tr("Compressed log saved: %1\n%2 → %3\nLines: %4 → %5")
+            .arg(relativeOutput, StringUtils::humanReadableFileSize(rawData.size()),
+                 StringUtils::humanReadableFileSize(compressed.data.size()))
+            .arg(compressed.totalLines)
+            .arg(compressed.keptLines));
+}
+
 void InstanceLogsPage::analyzeSelected()
 {
     if (!m_list || m_list->selectedItems().size() != 1) {
@@ -774,6 +1009,9 @@ void InstanceLogsPage::retranslate()
     m_filterCombo->setItemText(2, tr("Server logs"));
     m_filterCombo->setItemText(3, tr("Recent logs"));
     m_filterCombo->setItemData(3, tr("Recent logs (last 20)"), Qt::ToolTipRole);
+    m_compressButton->setText(tr("Compress to 1.5 MB"));
+    m_compressButton->setToolTip(
+        tr("Remove extra whitespace and initialization noise, save a compressed log copy no larger than 1.5 MB"));
     m_analyzeButton->setText(tr("Analyze with mcdoctor.ai"));
     m_analyzeButton->setToolTip(tr("Upload the selected log to mcdoctor.ai and open the report in the browser"));
     m_openFolderButton->setText(tr("Open Folder"));

@@ -56,6 +56,7 @@ class InstanceLogsPage : public QWidget, public BasePage {
     void deleteSelected();
     void clearLogs();
     void analyzeSelected();
+    void compressSelected();
     void openLogsFolder();
     void openSelectedLog(QTreeWidgetItem* item, int column);
     void updateButtons();
@@ -91,6 +92,7 @@ class InstanceLogsPage : public QWidget, public BasePage {
     QLabel* m_countLabel = nullptr;
     QPushButton* m_openFolderButton = nullptr;
     QPushButton* m_analyzeButton = nullptr;
+    QPushButton* m_compressButton = nullptr;
     QPushButton* m_deleteSelectedButton = nullptr;
     QPushButton* m_clearLogsButton = nullptr;
     QFileSystemWatcher* m_watcher = nullptr;
