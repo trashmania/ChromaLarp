@@ -12,6 +12,16 @@
 #include "net/ApiRequest.h"
 #include "net/RPCSink.h"
 
+namespace {
+bool versionMatchesMcVersions(const ModPlatform::IndexedVersion& version, const std::vector<Version>& mcVersions)
+{
+    if (mcVersions.empty() || version.mcVersion.isEmpty()) {
+        return true;
+    }
+    return std::ranges::any_of(mcVersions, [&version](const Version& v) { return version.mcVersion.contains(v.toString()); });
+}
+}  // namespace
+
 Task::Ptr ResourceAPI::getProjectVersions(const VersionSearchArgs& args,
                                           const Callback<QVector<ModPlatform::IndexedVersion>>& callbacks) const
 {
@@ -52,6 +62,12 @@ Task::Ptr ResourceAPI::getProjectVersions(const VersionSearchArgs& args,
             }
 
             if (file.fileId.isValid() && !file.downloadUrl.isEmpty()) {  // Heuristic to check if the returned value is valid
+                if (args.mcVersions.has_value() && !versionMatchesMcVersions(file, args.mcVersions.value())) {
+                    continue;
+                }
+                if (!args.loaders.isEmpty() && !file.loaders.isEmpty() && !args.loaders.intersects(file.loaders)) {
+                    continue;
+                }
                 unsortedVersions.append(file);
             }
         }
@@ -130,7 +146,9 @@ Task::Ptr ResourceAPI::getDependencyVersion(const DependencySearchArgs& args, co
             }
 
             if (file.fileId.isValid()) {  // Heuristic to check if the returned value is valid
-                if (file.loaders.isEmpty() || args.loader.intersects(file.loaders)) {
+                const bool loaderMatches = file.loaders.isEmpty() || args.loader.intersects(file.loaders);
+                const bool mcMatches = file.mcVersion.isEmpty() || file.mcVersion.contains(args.mcVersion.toString());
+                if (loaderMatches && mcMatches) {
                     versions.append(file);
                 }
             }

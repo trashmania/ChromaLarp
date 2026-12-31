@@ -104,6 +104,9 @@ class InstanceLogsTranslator : public QTranslator {
             { QStringLiteral("Modified"), QStringLiteral("Изменён") },
             { QStringLiteral("Client"), QStringLiteral("Клиент") },
             { QStringLiteral("Server"), QStringLiteral("Сервер") },
+            { QStringLiteral("Compressed"), QStringLiteral("Сжатый") },
+            { QStringLiteral("This log is already compressed. Choose the original log file."),
+              QStringLiteral("Этот лог уже сжат. Выберите исходный лог.") },
             { QStringLiteral("Logs: %1"), QStringLiteral("Логов: %1") },
             { QStringLiteral("Confirm Deletion"), QStringLiteral("Подтвердить удаление") },
             { QStringLiteral("Delete selected logs (%1)?"), QStringLiteral("Удалить выбранные логи (%1)?") },
@@ -961,7 +964,8 @@ void InstanceLogsPage::applyFilter()
     for (const auto& entry : visible) {
         auto* item = new QTreeWidgetItem(m_list);
         item->setText(0, entry.relativePath);
-        item->setText(1, entry.server ? tr("Server") : tr("Client"));
+        const bool isCompressed = entry.fileName.endsWith(QLatin1String(".compressed.log"), Qt::CaseInsensitive);
+        item->setText(1, isCompressed ? tr("Compressed") : (entry.server ? tr("Server") : tr("Client")));
         item->setText(2, StringUtils::humanReadableFileSize(entry.size));
         item->setText(3, QLocale().toString(entry.modified, QLocale::ShortFormat));
         item->setToolTip(0, entry.absolutePath);
@@ -1143,6 +1147,10 @@ void InstanceLogsPage::compressSelected()
     }
 
     const QFileInfo sourceInfo(path);
+    if (sourceInfo.fileName().endsWith(QLatin1String(".compressed.log"), Qt::CaseInsensitive)) {
+        QMessageBox::information(this, tr("Log compression"), tr("This log is already compressed. Choose the original log file."));
+        return;
+    }
     QString baseName = sourceInfo.fileName();
     if (baseName.endsWith(QLatin1String(".log.gz"), Qt::CaseInsensitive)) {
         baseName.chop(7);
@@ -1151,10 +1159,20 @@ void InstanceLogsPage::compressSelected()
     } else if (baseName.endsWith(QLatin1String(".gz"), Qt::CaseInsensitive)) {
         baseName.chop(3);
     }
-    if (baseName.endsWith(QLatin1String(".compressed"), Qt::CaseInsensitive)) {
-        baseName.chop(11);
+
+    // Never write into the original log file or into the same folder under a
+    // name that could be mistaken for it: compressed copies live in
+    // logs/compressed/ and are only created when the user presses the button.
+    QDir compressedDir(QDir(m_logsRoot).filePath(QStringLiteral("compressed")));
+    if (!QDir().mkpath(compressedDir.absolutePath())) {
+        QMessageBox::warning(this, tr("Log compression"), tr("Could not save compressed log: %1").arg(compressedDir.absolutePath()));
+        return;
     }
-    const QString outputPath = sourceInfo.dir().filePath(baseName + QStringLiteral(".compressed.log"));
+    QString outputPath = compressedDir.filePath(baseName + QStringLiteral(".compressed.log"));
+    if (QFileInfo(outputPath).absoluteFilePath().compare(sourceInfo.absoluteFilePath(), Qt::CaseInsensitive) == 0) {
+        outputPath = compressedDir.filePath(
+            QStringLiteral("%1.%2.compressed.log").arg(baseName, QString::number(QDateTime::currentMSecsSinceEpoch())));
+    }
 
     QFile output(outputPath);
     if (!output.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -1166,16 +1184,8 @@ void InstanceLogsPage::compressSelected()
 
     refresh();
     const QString relativeOutput = QDir(m_logsRoot).relativeFilePath(outputPath);
-    for (int i = 0; i < m_list->topLevelItemCount(); ++i) {
-        auto* newItem = m_list->topLevelItem(i);
-        if (newItem->data(0, Qt::UserRole + 1).toString() == relativeOutput) {
-            m_list->setCurrentItem(newItem);
-            newItem->setSelected(true);
-            m_list->scrollToItem(newItem);
-            break;
-        }
-    }
-    updateButtons();
+    // Do not auto-select the compressed copy: keep the user's original log
+    // selection so latest.log never appears to have been replaced.
 
     QMessageBox::information(
         this, tr("Log compression"),

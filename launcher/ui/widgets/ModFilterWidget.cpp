@@ -231,18 +231,6 @@ ModFilterWidget::ModFilterWidget(MinecraftInstance* instance, bool extended, con
     setHidden(true);
     loadVersionList();
     prepareBasicFilter();
-
-    m_filter->openSource = false;
-    if (m_instance) {
-        m_filter->hideInstalled = false;
-        m_filter->side = ModPlatform::SideType::NoSide;  // or "both"
-        auto def = m_instance->getPackProfile()->getComponentVersion("net.minecraft");
-        m_filter->versions.emplace_back(def);
-        m_ui->versions->setCheckedItems({ def });
-        m_ui->version->setCurrentIndex(m_ui->version->findText(def));
-    } else {
-        m_ui->hideInstalled->hide();
-    }
 }
 
 auto ModFilterWidget::getFilter() -> std::shared_ptr<Filter>
@@ -357,7 +345,14 @@ void ModFilterWidget::prepareBasicFilter()
 void ModFilterWidget::selectInstanceVersion()
 {
     auto def = m_instance->getPackProfile()->getComponentVersion("net.minecraft");
+    if (def.isEmpty()) {
+        return;
+    }
     m_filter->versions = { def };
+    // Block UI signals while syncing the combo boxes so a not-yet-loaded
+    // version list cannot erase the instance's Minecraft version filter.
+    const QSignalBlocker versionsBlock(m_ui->versions);
+    const QSignalBlocker versionBlock(m_ui->version);
     m_ui->versions->setCheckedItems({ def });
     m_ui->version->setCurrentIndex(m_ui->version->findText(def));
 }
@@ -374,6 +369,11 @@ void ModFilterWidget::onShowAllVersionsChanged()
 void ModFilterWidget::onVersionFilterChanged(int /*unused*/)
 {
     auto versions = m_ui->versions->checkedItems();
+    if (versions.isEmpty() && m_ui->versions->count() == 0) {
+        // The version list has not been populated yet; keep the instance
+        // version selected by selectInstanceVersion().
+        return;
+    }
     versions.sort();
     std::vector<Version> currentList;
 
