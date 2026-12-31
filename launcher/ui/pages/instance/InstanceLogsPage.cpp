@@ -93,7 +93,8 @@ class InstanceLogsTranslator : public QTranslator {
             { QStringLiteral("Show in Folder"), QStringLiteral("Показать в папке") },
             { QStringLiteral("Open the folder containing the selected log"),
               QStringLiteral("Открыть папку с выбранным логом") },
-            { QStringLiteral("Opening mcdoctor.ai in the browser..."), QStringLiteral("Открываю mcdoctor.ai в браузере...") },
+            { QStringLiteral("Opening mcdoctor.ai in the browser and showing the log in the folder..."),
+              QStringLiteral("Открываю mcdoctor.ai в браузере и показываю лог в папке...") },
             { QStringLiteral("Delete Selected"), QStringLiteral("Удалить выбранные") },
             { QStringLiteral("Clear Logs"), QStringLiteral("Очистить логи") },
             { QStringLiteral("Name"), QStringLiteral("Имя") },
@@ -1202,12 +1203,15 @@ void InstanceLogsPage::analyzeSelected()
         const auto reason = taskPtr->failReason();
         const bool browserFallback = taskPtr->shouldOpenBrowserFallback();
         if (browserFallback) {
+            // Browser cannot receive the file programmatically, so open the site and
+            // reveal the log in the file manager for a quick drag & drop.
             DesktopServices::openUrl(QUrl(QStringLiteral("https://mcdoctor.ai/")));
+            showInFileManager(path);
         }
         if (!reason.isEmpty()) {
             QString message = reason;
             if (browserFallback) {
-                message += QStringLiteral("\n\n") + tr("Opening mcdoctor.ai in the browser...");
+                message += QStringLiteral("\n\n") + tr("Opening mcdoctor.ai in the browser and showing the log in the folder...");
             }
             QMessageBox::warning(this, tr("MCDoctor analysis failed"), message);
         }
