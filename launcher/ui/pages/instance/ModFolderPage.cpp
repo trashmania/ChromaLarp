@@ -51,6 +51,7 @@
 #include <QDropEvent>
 #include <QEvent>
 #include <QFileInfo>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -65,6 +66,7 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSortFilterProxyModel>
+#include <QSplitter>
 #include <QStyle>
 #include <QToolButton>
 #include <QTranslator>
@@ -557,7 +559,8 @@ void ModFolderPage::setupFolderPanel()
 {
     m_folderPanel = new QWidget(this);
     m_folderPanel->setObjectName("modFoldersPanel");
-    m_folderPanel->setFixedWidth(196);
+    m_folderPanel->setMinimumWidth(110);
+    m_folderPanel->setMaximumWidth(650);
 
     auto* layout = new QVBoxLayout(m_folderPanel);
     layout->setContentsMargins(6, 6, 6, 6);
@@ -588,7 +591,62 @@ void ModFolderPage::setupFolderPanel()
     m_folderTree = new ModFolderTreeWidget(this, m_folderPanel);
     layout->addWidget(m_folderTree, 1);
 
-    m_ui->gridLayout->addWidget(m_folderPanel, 1, 0, 4, 1);
+    // Move the resource list widgets into a right-hand panel and put the folder
+    // panel next to it in a QSplitter so the sidebar can be resized by dragging
+    // the divider.
+    auto* splitter = new QSplitter(Qt::Horizontal, this);
+    splitter->setObjectName("modFoldersSplitter");
+    splitter->setChildrenCollapsible(false);
+    splitter->setHandleWidth(5);
+    splitter->setStyleSheet(QStringLiteral(
+        "QSplitter::handle { background-color: palette(mid); }"
+        "QSplitter::handle:hover { background-color: palette(highlight); }"));
+
+    auto* listPanel = new QWidget(splitter);
+    listPanel->setObjectName("modListPanel");
+    auto* listLayout = new QGridLayout(listPanel);
+    listLayout->setContentsMargins(0, 0, 0, 0);
+    listLayout->setHorizontalSpacing(0);
+    listLayout->setVerticalSpacing(0);
+    auto moveToListPanel = [this, listLayout](QWidget* widget, int row) {
+        m_ui->gridLayout->removeWidget(widget);
+        listLayout->addWidget(widget, row, 0);
+    };
+    moveToListPanel(m_ui->counts, 0);
+    moveToListPanel(m_ui->treeView, 1);
+    moveToListPanel(m_ui->frame, 2);
+    moveToListPanel(m_ui->filterEdit, 3);
+    listLayout->setColumnStretch(0, 1);
+    listLayout->setRowStretch(1, 1);
+
+    splitter->addWidget(m_folderPanel);
+    splitter->addWidget(listPanel);
+    splitter->setStretchFactor(0, 0);
+    splitter->setStretchFactor(1, 1);
+
+    m_ui->gridLayout->addWidget(splitter, 0, 0, 5, 3);
+    m_ui->gridLayout->setRowStretch(0, 1);
+    m_ui->gridLayout->setColumnStretch(0, 1);
+
+    int folderPanelWidth = 196;
+    if (APPLICATION_DYN) {
+        const int savedWidth = APPLICATION->settings()->get("ModFoldersPanelWidth").toInt();
+        if (savedWidth > 0) {
+            folderPanelWidth = savedWidth;
+        }
+    }
+    folderPanelWidth = qBound(110, folderPanelWidth, 650);
+    splitter->setSizes({ folderPanelWidth, qMax(240, width() - folderPanelWidth) });
+
+    connect(splitter, &QSplitter::splitterMoved, this, [splitter] {
+        if (!APPLICATION_DYN) {
+            return;
+        }
+        const auto sizes = splitter->sizes();
+        if (sizes.size() >= 2) {
+            APPLICATION->settings()->set("ModFoldersPanelWidth", qBound(110, sizes.at(0), 650));
+        }
+    });
 }
 
 void ModFolderPage::setupFolderActions()
