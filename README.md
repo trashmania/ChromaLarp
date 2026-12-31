@@ -1,116 +1,104 @@
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/program_info/org.prismlauncher.PrismLauncher.logo-darkmode.svg">
-  <source media="(prefers-color-scheme: light)" srcset="/program_info/org.prismlauncher.PrismLauncher.logo.svg">
-  <img alt="Prism Launcher" src="/program_info/org.prismlauncher.PrismLauncher.logo.svg" width="40%">
-</picture>
-</p>
+# ChromaLarp
 
-<p align="center">
-  Prism Launcher is a custom launcher for Minecraft that allows you to easily manage multiple installations of Minecraft at once.<br />
-  <br />This is a <b>fork</b> of the MultiMC Launcher and is <b>not</b> endorsed by it.
-</p>
+**ChromaLarp** — неофициальный форк [Prism Launcher](https://github.com/PrismLauncher/PrismLauncher) / MultiMC для Minecraft.
+Проект не связан с Prism Launcher, MultiMC, Mojang, Microsoft или их партнёрами и не одобрен ими.
 
-## Installation
+> В установщике для Windows есть шуточные страницы в стиле стимпанка, фембоев и Minecraft, а также ненормативная лексика на русском. Это осознанная часть оформления, а не техническая ошибка.
 
-- All downloads and instructions for Prism Launcher can be found on our [Website](https://prismlauncher.org/download).
-- Last build status can be found in the [GitHub Actions](https://github.com/PrismLauncher/PrismLauncher/actions) tab (this also includes the pull requests status).
+## Что уже есть
 
-<p align="center">
-<a href="https://repology.org/project/prismlauncher/versions">
-    <img src="https://repology.org/badge/vertical-allrepos/prismlauncher.svg?columns=3" alt="Packaging status">
-</a>
-</p>
+### Виртуальные папки модов
+- Панель папок на странице **Mods**: «Все моды», «Без папки» и вложенные папки с количеством модов.
+- Моды можно перетаскивать в папки, а папки — вкладывать друг в друга и перемещать.
+- При скачивании модов и зависимостей автоматически создаётся/используется папка **Dependencies** (зависимости).
+- Включение/выключение модов на уровне папки, переименование по `F2`, удаление папки по `Delete`.
+- Хранение назначений в `mod-folders.json` внутри инстанса.
+- Компактный бейдж при перетаскивании модов (иконка + имя, для нескольких — `имя +N`), чтобы панель папок оставалась видимой.
+- Боковую панель папок можно менять по ширине (невидимый разделитель, 110–650 px); ширина запоминается в `ModFoldersPanelWidth`.
 
-### Development Builds
+### Страница логов
+- Отдельная страница **Logs** в окне инстанса: фильтр, очистка, удаление, открытие лога, показ файла в проводнике/файловом менеджере.
+- Сжатие выбранных логов до 1.5 МБ с сохранением краткой сводки сборки.
+- Анализ лога через [mcdoctor.ai](https://mcdoctor.ai/): при ошибке/лимите автоматически открывается сайт в браузере и показывается лог в файловом менеджере.
+- На Windows используются нативные действия: `explorer.exe /select`, запасной вариант с `notepad.exe`.
 
-Please understand that these builds are not intended for most users. There may be bugs, and other instabilities. You have been warned.
+### Интерфейс и брендинг
+- Собственный логотип ChromaLarp, иконки приложения и фон с логотипом вместо стандартного кота.
+- Убраны новостная плашка, ссылки на сообщество/вики/обновления Prism Launcher из меню и окна «О программе».
+- В «О программе» сохранены оригинальные копирайты и список разработчиков Prism Launcher / MultiMC / PolyMC; добавлено пояснение, что это неофициальный форк.
+- На Linux для совместимости с существующими установками сохранены исторические каталог данных `PrismLauncher` и конфиг `prismlauncher.cfg` (см. «Известные проблемы»).
+- На Windows данные хранятся отдельно: `%APPDATA%\ChromaLarp`, конфиг `chromalarp.cfg`; установщик не переносит конфиги, аккаунты и инстансы.
 
-There are development builds available through:
+### Установщик и сборки для Windows
+- Кастомный NSIS-установщик (`program_info/chromalarp-installer/`) с шестью страницами: приветствие, предупреждение с обязательной галочкой согласия, выбор папки, опции ярлыков/ассоциаций, прогресс установки, финиш.
+- Отдельный uninstaller со страницей подтверждения и опциональным удалением данных ChromaLarp.
+- Ярлыки в «Пуск» и на рабочем столе, запись в «Удалении программ», обработчик `chromalarp://`, ассоциации `.mrpack`/`.zip` через Open With.
+- Portable-сборка для Windows (`ChromaLarp-Windows.zip`) и установщик `ChromaLarp-Setup.exe` (собираются локально/в релизах).
 
-- [GitHub Actions](https://github.com/PrismLauncher/PrismLauncher/actions) (includes builds from pull requests opened by contributors)
-- [nightly.link](https://prismlauncher.org/nightly) (this will always point only to the latest version of develop)
+## Сборка из исходников
 
-These have debug information in the binaries, so their file sizes are relatively larger.
+Требования: CMake 3.25+, C++23-компилятор, Qt 6.8+ (Core, Gui, Widgets, Network, NetworkAuth, Concurrent, OpenGL, OpenGLWidgets, Xml, Test, при необходимости DBus), Java для запуска игр.
 
-Prebuilt Development builds are provided for **Linux**, **Windows** and **macOS**.
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
 
-On Linux, we also offer our own [Flatpak nightly repository](https://github.com/PrismLauncher/flatpak). Most software centers are able to install it by opening [this link](https://flatpak.prismlauncher.org/prismlauncher-nightly.flatpakref).
+### Ключи и внешние сервисы
+В исходниках **нет API-ключей Prism Launcher**. По умолчанию отключены:
+- вход через Microsoft (`Launcher_MSA_CLIENT_ID` пуст);
+- CurseForge (`Launcher_CURSEFORGE_API_KEY` пуст);
+- загрузка скриншотов на Imgur (`Launcher_IMGUR_CLIENT_ID` пуст);
+- автообновление (`Launcher_UPDATER_GITHUB_REPO` пуст);
+- ссылки на вики/баг-трекер/сообщество/новости.
 
-## Community & Support
+Чтобы включить эти функции в своей сборке, зарегистрируйте собственные ключи и передайте их через CMake, например:
+`-DLauncher_MSA_CLIENT_ID=... -DLauncher_CURSEFORGE_API_KEY=...`.
+Для входа через Microsoft также понадобится свой `Launcher_LOGIN_CALLBACK_URL`.
+При этом вы принимаете условия соответствующих сервисов (Microsoft Identity Platform, CurseForge и т.д.).
 
-Feel free to create a GitHub issue if you find a bug or want to suggest a new feature. We have multiple community spaces where other community members can help you:
+Для установки Minecraft по-прежнему используются публичные сервисы Prism Launcher:
+`Launcher_META_URL` (метаданные версий/библиотек), `Launcher_LEGACY_FMLLIBS_BASE_URL` (legacy FML) и `Launcher_TRANSLATION_FILES_URL` (файлы переводов). Их можно переопределить через CMake или зеркало.
 
-- **Our Discord server:**
+### Сборка установщика Windows
+Скрипт `program_info/chromalarp-installer/build_installer.sh` (Linux + Wine + NSIS + MinGW Qt) использует переменные окружения:
+- `CHROMALARP_WIN_DEPS` — каталог с зависимостями (NSIS, Qt, шрифты);
+- `CHROMALARP_WINDOWS_DIST` — готовая portable-папка ChromaLarp для Windows;
+- `CHROMALARP_FONT_DIR` — каталог со шрифтами `RussoOne-Regular.ttf` и `PressStart2P-Regular.ttf` (OFL);
+- `WINEPREFIX` — Wine-префикс для запуска `makensis.exe`.
+Результат: `ChromaLarp-Setup.exe` рядом с portable-папкой. Скрипт нужен только для пересборки; готовый установщик самодостаточен.
 
-[![Prism Launcher Discord server](https://discordapp.com/api/guilds/1031648380885147709/widget.png?style=banner3)](https://prismlauncher.org/discord)
+## Известные проблемы и ограничения
 
-- **Our Matrix space:**
+- **Windows-сборка проверялась в основном под Wine**, а не на «живой» Windows. Установщик и приложение запускаются, но возможны особенности конкретных версий Windows/DPI/тем оформления.
+- **Установщик не подписан** — Windows SmartScreen может показать предупреждение. Тихая установка `setup.exe /S` не реализована (установка выполняется на кастомных страницах).
+- **Windows-тесты под Wine:** 23/24, тест `FileSystem` падает из-за отсутствия поддержки symlink API в Wine.
+- **Linux-пути:** на Linux используются `PrismLauncher` / `prismlauncher.cfg` для совместимости с существующими данными; на Windows — `ChromaLarp` / `chromalarp.cfg`.
+- **Онлайн-функции по умолчанию ограничены** (см. раздел про ключи): вход Microsoft, CurseForge и Imgur не работают без собственных ключей; обновления отключены.
+- **mcdoctor.ai** — сторонний сервис: выбранный лог отправляется на внешний сайт; при недоступности/лимите открывается браузер с сайтом и лог в файловом менеджере. Не отправляйте туда логи, содержащие приватные данные.
+- **Внешние сервисы Prism Launcher** (метаданные, legacy FML, переводы) могут измениться или стать недоступны; для полностью автономной работы нужно своё зеркало.
+- **macOS-сборка не проверялась** и не входит в список поддерживаемых сборок.
+- **Инфраструктура upstream:** `.github` с workflows Prism и Nix-пакеты удалены; оставшиеся `vcpkg`-файлы/`renovate.json` унаследованы от upstream и могут быть неактуальны — при необходимости создайте свои CI/упаковку.
+- **Установщик содержит русский мат и шуточный арт** (femboy/steampunk/Minecraft); если это неприемлемо для вашего окружения — не используйте/не распространяйте его или замените арт.
+- **Права на логотип/арт:** логотип и арт установщика должны принадлежать авторам ChromaLarp или иметь совместимую лицензию; исходные ассеты Prism Launcher остаются под их лицензиями (CC BY-SA 4.0 / GPL-3.0).
+- Виртуальные папки хранятся локально в `mod-folders.json`; синхронизации между устройствами нет.
 
-[![Prism Launcher Space](https://img.shields.io/matrix/prismlauncher:matrix.org?style=for-the-badge&label=Matrix%20Space&logo=matrix&color=purple)](https://prismlauncher.org/matrix)
+## Лицензия и атрибуция
 
-- **Our Subreddit:**
+- Код ChromaLarp распространяется по **GPL-3.0-only** (см. `LICENSE`).
+- Оригинальные уведомления Prism Launcher Contributors, PolyMC Contributors и MultiMC Contributors сохранены в `COPYING.md`, заголовках исходников и на странице кредитов (`launcher/resources/documents/credits.html`).
+- Код основан на Prism Launcher / MultiMC / PolyMC; оригинальные права принадлежат их авторам.
+- Оригинальные логотипы/ассеты upstream распространяются под **CC BY-SA 4.0** (см. README upstream и `COPYING.md`).
+- Шрифты `Russo One` и `Press Start 2P` (используются только для генерации арта установщика) распространяются под SIL Open Font License 1.1; тексты лицензий в репозиторий не входят.
+- Qt 6 и MinGW-w64 runtime распространяются под собственными лицензиями (LGPL-3.0 / GPL-3.0 / runtime exception); см. `THIRD-PARTY-NOTICES.txt` и `COPYING.md`.
 
-[![r/PrismLauncher](https://img.shields.io/reddit/subreddit-subscribers/prismlauncher?style=for-the-badge&logo=reddit)](https://prismlauncher.org/reddit)
+## Кредиты
 
-## Translations
+- **ChromaLarp:** Sigmo, Dobriden.
+- **Prism Launcher / PolyMC / MultiMC:** все разработчики и контрибьюторы upstream (полный список — в «О программе» → Credits).
+- Спасибо проекту Prism Launcher за открытый код и инфраструктуру.
 
-The translation effort for Prism Launcher is hosted on [Weblate](https://hosted.weblate.org/projects/prismlauncher/launcher/) and information about translating Prism Launcher is available at <https://github.com/PrismLauncher/Translations>.
+## Участие
 
-## Building
-
-If you want to build Prism Launcher yourself, check the [build instructions](https://prismlauncher.org/wiki/development/build-instructions).
-
-## Sponsors & Partners
-
-We thank all the wonderful backers over at Open Collective! Support Prism Launcher by [becoming a backer](https://opencollective.com/prismlauncher).
-
-[![OpenCollective Backers](https://opencollective.com/prismlauncher/backers.svg?width=890&limit=1000)](https://opencollective.com/prismlauncher#backers)
-
-Thanks to JetBrains for providing us a few licenses for all their products, as part of their [Open Source program](https://www.jetbrains.com/opensource/).
-
-<a href="https://jb.gg/OpenSource">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://www.jetbrains.com/company/brand/img/logo_jb_dos_4.svg">
-  <source media="(prefers-color-scheme: light)" srcset="https://resources.jetbrains.com/storage/products/company/brand/logos/jetbrains.svg">
-  <img alt="JetBrains logo" src="https://resources.jetbrains.com/storage/products/company/brand/logos/jetbrains.svg" width="40%">
-</picture>
-</a>
-
-Thanks to Weblate for hosting our translation efforts.
-
-<a href="https://hosted.weblate.org/engage/prismlauncher/">
-<img src="https://hosted.weblate.org/widgets/prismlauncher/-/open-graph.png" alt="Translation status" width="300" />
-</a>
-
-Thanks to Netlify for providing us their excellent web services, as part of their [Open Source program](https://www.netlify.com/open-source/).
-
-<a href="https://www.netlify.com"> <img src="https://www.netlify.com/v3/img/components/netlify-color-accent.svg" alt="Deploys by Netlify" /> </a>
-
-Thanks to the awesome people over at [MacStadium](https://www.macstadium.com/), for providing M1-Macs for development purposes!
-
-<a href="https://www.macstadium.com"><img src="https://uploads-ssl.webflow.com/5ac3c046c82724970fc60918/5c019d917bba312af7553b49_MacStadium-developerlogo.png" alt="Powered by MacStadium" width="300"></a>
-
-## Forking/Redistributing/Custom builds policy
-
-You are free to fork, redistribute and provide custom builds as long as you follow the terms of the [license](LICENSE) (this is a legal responsibility), and if you made code changes rather than just packaging a custom build, please do the following as a basic courtesy:
-
-- Make it clear that your fork is not Prism Launcher and is not endorsed by or affiliated with the Prism Launcher project (<https://prismlauncher.org>).
-- Go through [CMakeLists.txt](CMakeLists.txt) and change Prism Launcher's API keys to your own or set them to empty strings (`""`) to disable them (this way the program will still compile but the functionality requiring those keys will be disabled).
-
-If you have any questions or want any clarification on the above conditions please make an issue and ask us.
-
-If you are just building Prism Launcher for your distribution, please make sure to set the `Launcher_BUILD_PLATFORM` to a slug representing your distribution. Examples are `archlinux`, `fedora` and `nixpkgs`.
-
-Note that if you build this software without removing the provided API keys in [CMakeLists.txt](CMakeLists.txt) you are accepting the following terms and conditions:
-
-- [Microsoft Identity Platform Terms of Use](https://docs.microsoft.com/en-us/legal/microsoft-identity-platform/terms-of-use)
-- [CurseForge 3rd Party API Terms and Conditions](https://support.curseforge.com/en/support/solutions/articles/9000207405-curse-forge-3rd-party-api-terms-and-conditions)
-
-If you do not agree with these terms and conditions, then remove the associated API keys from the [CMakeLists.txt](CMakeLists.txt) file by setting them to an empty string (`""`).
-
-## License [![https://github.com/PrismLauncher/PrismLauncher/blob/develop/LICENSE](https://img.shields.io/github/license/PrismLauncher/PrismLauncher?label=License&logo=gnu&color=C4282D)](LICENSE)
-
-All launcher code is available under the GPL-3.0-only license.
-
-The logo and related assets are under the CC BY-SA 4.0 license.
+См. `CONTRIBUTING.md`. Пожалуйста, не добавляйте в репозиторий чужие API-ключи, токены, личные конфиги и игровые аккаунты.

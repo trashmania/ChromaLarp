@@ -54,7 +54,7 @@ QString getCreditsHtml()
     QString fileContent = QString::fromUtf8(dataFile.readAll());
     dataFile.close();
 
-    return fileContent.arg(QObject::tr("With special thanks to"));
+    return fileContent;
 }
 
 QString getLicenseHtml()
@@ -86,7 +86,10 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent), ui(new Ui::AboutDia
     QString lhtml = getLicenseHtml();
     ui->licenseText->setHtml(StringUtils::htmlListPatch(lhtml));
 
-    ui->urlLabel->setVisible(false);
+    ui->urlLabel->setVisible(true);
+    ui->urlLabel->setOpenExternalLinks(true);
+    ui->urlLabel->setText(tr("Unofficial fork of <a href=\"https://prismlauncher.org\">Prism Launcher</a> and MultiMC. "
+                             "Not affiliated with or endorsed by them. Code licensed under GPL-3.0-only."));
 
     ui->icon->setPixmap(APPLICATION->logo().pixmap(64));
     ui->title->setText(launcherName);

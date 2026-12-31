@@ -1,7 +1,10 @@
-# Prism Launcher Program Info
+# ChromaLarp program_info
 
-This is Prism Launcher's program info which contains information about:
+Содержимое `program_info` описывает метаданные, иконки, desktop-файлы и шаблоны установщика ChromaLarp.
 
-- Application name and logo (and branding in general)
-- Various URLs and API endpoints
-- Desktop file
+- `org.chromalarp.ChromaLarp.*` — иконки, desktop-файл, AppStream-метаданные и MIME-схема ChromaLarp.
+- `chromalarp.rc.in`, `chromalarp.manifest.in` — ресурсы Windows.
+- `chromalarp-installer/` — исходник NSIS-установщика, генератор страниц и скрипт сборки.
+- `PrismLauncher.icon/`, `org.prismlauncher.*.svg` — оригинальные ассеты upstream Prism Launcher (CC BY-SA 4.0), сохранены для атрибуции/совместимости.
+
+Часть имён целей CMake (`Launcher_CommonName = "PrismLauncher"`) оставлена для совместимости со скриптами сборки upstream; отображаемое имя приложения — ChromaLarp.

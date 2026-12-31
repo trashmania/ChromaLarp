@@ -356,6 +356,9 @@ Function InstallTick
     File "qt.conf"
     File "qtlogging.ini"
     File "README-Windows.txt"
+    File "LICENSE"
+    File "COPYING.md"
+    File "THIRD-PARTY-NOTICES.txt"
     SendMessage $PROGRESS ${PBM_SETPOS} 24 0
     StrCpy $INSTALL_STAGE 1
     Return
@@ -584,6 +587,9 @@ Section "Uninstall"
   Delete "$INSTDIR\qt.conf"
   Delete "$INSTDIR\qtlogging.ini"
   Delete "$INSTDIR\README-Windows.txt"
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\COPYING.md"
+  Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\*.dll"
   RMDir /r "$INSTDIR\iconengines"
   RMDir /r "$INSTDIR\imageformats"

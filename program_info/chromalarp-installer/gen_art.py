@@ -10,7 +10,7 @@ W, H = 1200, 620
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), 'assets')
 os.makedirs(OUT, exist_ok=True)
 
-FONT_DIR = os.environ.get('CHROMALARP_FONT_DIR', '/home/sigmo/Projects/chromalarp-win-deps/fonts')
+FONT_DIR = os.environ.get('CHROMALARP_FONT_DIR', os.path.join(os.path.dirname(__file__), 'fonts'))
 LOGO_PATH = os.environ.get('CHROMALARP_LOGO', os.path.join(os.path.dirname(__file__), '..', 'org.chromalarp.ChromaLarp.png'))
 F_TITLE = os.path.join(FONT_DIR, 'RussoOne-Regular.ttf')
 F_PIXEL = os.path.join(FONT_DIR, 'PressStart2P-Regular.ttf')

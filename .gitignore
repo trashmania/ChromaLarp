@@ -62,3 +62,6 @@ flatbuild
 
 # Snap
 *.snap
+
+# Local 27 MB source artwork (derived icons are tracked instead)
+/logo.png

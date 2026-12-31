@@ -1,0 +1,40 @@
+ChromaLarp — third-party notices
+================================
+
+ChromaLarp is an unofficial fork of Prism Launcher / MultiMC.
+Original code and notices: Prism Launcher Contributors, PolyMC Contributors,
+MultiMC Contributors. See LICENSE, COPYING.md and the About dialog credits.
+
+Qt 6
+----
+ChromaLarp binaries use Qt 6 libraries (Qt6Core, Qt6Gui, Qt6Widgets, Qt6Network,
+Qt6NetworkAuth, Qt6DBus, Qt6OpenGL, Qt6OpenGLWidgets, Qt6Xml, Qt6Concurrent,
+Qt6Svg, Qt6SvgWidgets, Qt6Test, Qt6PrintSupport, Qt6Sql and plugins).
+Qt is available under LGPL-3.0 / GPL-3.0 (or commercial licenses).
+The Qt libraries are dynamically linked. Source code and license texts:
+https://code.qt.io/  and  https://www.qt.io/licensing/
+
+MinGW-w64 runtime
+-----------------
+The Windows build bundles libgcc_s_seh-1.dll, libstdc++-6.dll and
+libwinpthread-1.dll from the MinGW-w64 project. See COPYING.md section
+"MinGW-w64 runtime (Windows)" for the full runtime license.
+
+OpenGL software renderer
+------------------------
+opengl32sw.dll is the Mesa/LLVMpipe software OpenGL renderer shipped with Qt.
+Its licensing information is available in the Qt/Mesa distributions.
+
+Fonts (installer artwork only)
+------------------------------
+Russo One and Press Start 2P are licensed under the SIL Open Font License 1.1.
+They are used only to render the installer page images.
+
+External services
+-----------------
+mcdoctor.ai is a third-party service: log analysis sends the selected log to
+https://mcdoctor.ai/. Prism Launcher metadata/translation services may be used
+at runtime (see README.md) and are not operated by ChromaLarp.
+
+No affiliation with Prism Launcher, MultiMC, Mojang, Microsoft or their
+partners is claimed or implied.
