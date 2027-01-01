@@ -415,7 +415,7 @@
     <iconset theme="launcher"/>
    </property>
    <property name="text">
-    <string>ChromaLarp (zip)</string>
+    <string>ChromaLarp (.larp)</string>
    </property>
   </action>
   <action name="actionExportInstanceMrPack">
