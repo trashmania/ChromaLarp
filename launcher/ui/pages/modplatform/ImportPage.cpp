@@ -113,9 +113,11 @@ void ImportPage::updateState()
             // Allow non-latin people to use ZIP files!
             bool isZip = QMimeDatabase().mimeTypeForUrl(url).suffixes().contains("zip");
             // mrpack is a modrinth pack
-            bool isMRPack = fi.suffix() == "mrpack";
+            bool isMRPack = fi.suffix().compare(QLatin1String("mrpack"), Qt::CaseInsensitive) == 0;
+            // .larp is a ChromaLarp instance export (ZIP container with mod-folders.json)
+            bool isLarp = fi.suffix().compare(QLatin1String("larp"), Qt::CaseInsensitive) == 0;
 
-            if (fi.exists() && (isZip || isMRPack)) {
+            if (fi.exists() && (isZip || isMRPack || isLarp)) {
                 auto extra_info = QMap(m_extra_info);
                 qDebug() << "Pack Extra Info" << extra_info << m_extra_info;
                 dialog->setSuggestedPack(fi.completeBaseName(), new InstanceImportTask(url, false, this, std::move(extra_info)));
@@ -210,8 +212,9 @@ void ImportPage::setExtraInfo(const QMap<QString, QString>& extra_info)
 void ImportPage::on_modpackBtn_clicked()
 {
     const QMimeType zip = QMimeDatabase().mimeTypeForName("application/zip");
-    auto filter = tr("Supported files") + QString(" (%1 *.mrpack)").arg(zip.globPatterns().join(" "));
+    auto filter = tr("Supported files") + QString(" (%1 *.mrpack *.larp)").arg(zip.globPatterns().join(" "));
     filter += ";;" + zip.filterString();
+    filter += ";;" + tr("ChromaLarp pack") + " (*.larp)";
     //: Option for filtering for *.mrpack files when importing
     filter += ";;" + tr("Modrinth pack") + " (*.mrpack)";
     const QUrl url = QFileDialog::getOpenFileUrl(this, tr("Choose modpack"), modpackUrl(), filter);

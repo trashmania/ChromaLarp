@@ -56,6 +56,7 @@
 #include <QSaveFile>
 #include <QSortFilterProxyModel>
 #include <QStack>
+#include <algorithm>
 #include <functional>
 #include "Application.h"
 #include "SeparatorPrefixTree.h"
@@ -134,11 +135,16 @@ void ExportInstanceDialog::doExport()
 {
     auto name = FS::RemoveInvalidFilenameChars(m_instance->name());
 
-    const QString output = QFileDialog::getSaveFileName(this, tr("Export %1").arg(m_instance->name()),
-                                                        FS::PathCombine(QDir::homePath(), name + ".zip"), "Zip (*.zip)", nullptr);
+    QString output = QFileDialog::getSaveFileName(this, tr("Export %1").arg(m_instance->name()),
+                                                  FS::PathCombine(QDir::homePath(), name + ".larp"),
+                                                  tr("ChromaLarp pack (*.larp)") + ";;" + tr("Zip archive (*.zip)"), nullptr);
     if (output.isEmpty()) {
         QDialog::done(QDialog::Rejected);
         return;
+    }
+    if (!output.endsWith(QLatin1String(".larp"), Qt::CaseInsensitive) &&
+        !output.endsWith(QLatin1String(".zip"), Qt::CaseInsensitive)) {
+        output += QLatin1String(".larp");
     }
 
     SaveIcon(m_instance);
@@ -149,6 +155,20 @@ void ExportInstanceDialog::doExport()
         QMessageBox::warning(this, tr("Error"), tr("Unable to export instance"));
         QDialog::done(QDialog::Rejected);
         return;
+    }
+
+    // Virtual mod folders live in mod-folders.json at the instance root. Always
+    // include it in ChromaLarp instance exports, even if it was excluded in the
+    // export tree (or previously stored in .packignore).
+    const QFileInfo foldersFile(FS::PathCombine(m_instance->instanceRoot(), "mod-folders.json"));
+    if (foldersFile.exists()) {
+        const auto absolute = foldersFile.absoluteFilePath();
+        const bool alreadyIncluded = std::ranges::any_of(files, [&absolute](const QFileInfo& info) {
+            return info.absoluteFilePath() == absolute;
+        });
+        if (!alreadyIncluded) {
+            files.append(foldersFile);
+        }
     }
 
     auto task = makeShared<MMCZip::ExportToZipTask>(output, m_instance->instanceRoot(), files, "", true);
