@@ -67,6 +67,9 @@ class ModFolderOrganization {
     QString createFolder(const QString& name, const QString& parentId = {});
     bool renameFolder(const QString& id, const QString& name);
     bool moveFolder(const QString& id, const QString& newParentId);
+    /// Moves `id` to the same parent as `targetId` and places it directly
+    /// before (below=false) or after (below=true) the target sibling.
+    bool moveFolderRelative(const QString& id, const QString& targetId, bool below);
     /// Deletes the folder and all of its subfolders. Returns the removed folder ids.
     /// Assignments pointing at the removed folders are dropped. Mods themselves are
     /// handled by the caller.

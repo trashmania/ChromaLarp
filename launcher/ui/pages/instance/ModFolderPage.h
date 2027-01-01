@@ -83,13 +83,22 @@ class ModFolderTreeWidget : public QTreeWidget {
     void dragMoveEvent(QDragMoveEvent* event) override;
     void dragLeaveEvent(QDragLeaveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
 
    private:
+    enum class DropPlacement {
+        On,
+        Above,
+        Below,
+    };
+
     ModFolderPage* m_page;
     QTreeWidgetItem* m_dropTarget = nullptr;
+    DropPlacement m_dropPlacement = DropPlacement::On;
 
-    void setDropTarget(QTreeWidgetItem* item);
+    void setDropTarget(QTreeWidgetItem* item, DropPlacement placement = DropPlacement::On);
+    DropPlacement dropPlacementFor(QTreeWidgetItem* item, const QPoint& pos) const;
     QString folderIdForItem(QTreeWidgetItem* item) const;
     bool folderDropTarget(QTreeWidgetItem* item, QString* newParentId) const;
 };
@@ -115,9 +124,11 @@ class ModFolderPage : public ExternalResourcesPage {
     /* Folder panel API, used by ModFolderTreeWidget */
     QString folderParentId(const QString& folderId) const;
     bool canMoveFolder(const QString& folderId, const QString& newParentId) const;
+    bool canReorderFolder(const QString& folderId, const QString& targetFolderId) const;
     bool isFolderDescendantOf(const QString& folderId, const QString& ancestorId) const;
     void handleModDrop(const QStringList& resourceIds, const QString& targetFolderId);
     bool handleFolderDrop(const QString& folderId, const QString& newParentId);
+    bool handleFolderReorder(const QString& folderId, const QString& targetFolderId, bool below);
     void createFolder(const QString& parentId = {});
     void renameFolder(const QString& folderId);
     void deleteFolder(const QString& folderId);

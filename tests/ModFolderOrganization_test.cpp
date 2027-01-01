@@ -73,6 +73,46 @@ class ModFolderOrganizationTest : public QObject {
         QCOMPARE(org.subtreeIds(visuals), QStringList({ visuals, addons }));
     }
 
+    void testFolderOrdering()
+    {
+        QTemporaryDir dir;
+        ModFolderOrganization org(dir.filePath("mod-folders.json"));
+        QVERIFY(org.load());
+
+        const auto a = org.createFolder("A");
+        const auto b = org.createFolder("B");
+        const auto c = org.createFolder("C");
+        const auto a1 = org.createFolder("A1", a);
+        const auto a2 = org.createFolder("A2", a);
+
+        QCOMPARE(org.childIds({}), QStringList({ a, b, c }));
+        QCOMPARE(org.childIds(a), QStringList({ a1, a2 }));
+
+        // Reorder top-level folders.
+        QVERIFY(org.moveFolderRelative(c, a, false));
+        QCOMPARE(org.childIds({}), QStringList({ c, a, b }));
+        QVERIFY(org.moveFolderRelative(c, b, true));
+        QCOMPARE(org.childIds({}), QStringList({ a, b, c }));
+
+        // Reorder subfolders.
+        QVERIFY(org.moveFolderRelative(a2, a1, false));
+        QCOMPARE(org.childIds(a), QStringList({ a2, a1 }));
+
+        // Move B below A1: B becomes a subfolder of A.
+        QVERIFY(org.moveFolderRelative(b, a1, true));
+        QCOMPARE(org.childIds(a), QStringList({ a2, a1, b }));
+        QCOMPARE(org.childIds({}), QStringList({ a, c }));
+
+        // A folder cannot be moved relative to its own descendant.
+        QVERIFY(!org.moveFolderRelative(a, a1, true));
+
+        // Order must survive a save/load round-trip.
+        ModFolderOrganization reloaded(dir.filePath("mod-folders.json"));
+        QVERIFY(reloaded.load());
+        QCOMPARE(reloaded.childIds({}), QStringList({ a, c }));
+        QCOMPARE(reloaded.childIds(a), QStringList({ a2, a1, b }));
+    }
+
     void testAssignmentsAndMigration()
     {
         QTemporaryDir dir;
