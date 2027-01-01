@@ -144,6 +144,7 @@ class ModFolderPage : public ExternalResourcesPage {
     void setupFolderActions();
     void connectFolderSignals();
     void refreshFolders();
+    void updateFolderTreeStates();
     void restoreTreeSelection();
     void syncScopeFromOrganization();
     void selectScope(const QString& scope, bool save = true);

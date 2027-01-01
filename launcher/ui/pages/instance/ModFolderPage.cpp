@@ -1550,9 +1550,12 @@ void ModFolderPage::onFolderItemChanged(QTreeWidgetItem* item, int column)
         state = previous == Qt::Checked ? Qt::Unchecked : Qt::Checked;
     }
     if (state == Qt::PartiallyChecked) {
-        refreshFolders();
+        updateFolderTreeStates();
         return;
     }
+    // toggleFolder() updates the existing tree items in place (it must not
+    // delete/rebuild the QTreeWidgetItem while QTreeWidget is still emitting
+    // itemChanged for that same item, which used to crash for the selected folder).
     toggleFolder(folderId, state == Qt::Checked);
 }
 
@@ -1580,7 +1583,9 @@ void ModFolderPage::toggleFolder(const QString& folderId, bool enable)
         m_model->setResourceEnabled(indexes, enable ? EnableAction::ENABLE : EnableAction::DISABLE);
         m_togglingFolder = false;
     }
-    refreshFolders();
+    // Do not rebuild/clear the folder tree here: we may still be inside
+    // QTreeWidget::itemChanged for an item that `clear()` would delete.
+    updateFolderTreeStates();
     updateScopeUi();
     updateCounts();
     updateActions();
@@ -1681,6 +1686,86 @@ void ModFolderPage::clearPendingAssignment()
 /* -------------------------------------------------------------------------- */
 /*                              Tree reconstruction                           */
 /* -------------------------------------------------------------------------- */
+
+void ModFolderPage::updateFolderTreeStates()
+{
+    if (!m_foldersEnabled || !m_folderTree || !m_organization) {
+        return;
+    }
+
+    struct FolderStats {
+        int total = 0;
+        int enabled = 0;
+    };
+    QHash<QString, FolderStats> stats;
+    int poolCount = 0;
+    for (Resource* resource : m_model->allResources()) {
+        auto folderId = m_organization->folderForResource(*resource);
+        if (folderId.isEmpty()) {
+            poolCount++;
+            continue;
+        }
+        QSet<QString> seen;
+        while (!folderId.isEmpty() && !seen.contains(folderId)) {
+            seen.insert(folderId);
+            auto& stat = stats[folderId];
+            stat.total++;
+            if (resource->enabled()) {
+                stat.enabled++;
+            }
+            const auto* folder = m_organization->folder(folderId);
+            folderId = folder ? folder->parentId : QString();
+        }
+    }
+
+    const auto disabledTextColor = m_folderTree->palette().color(QPalette::Disabled, QPalette::Text);
+    m_refreshingFolders = true;
+    QSignalBlocker blocker(m_folderTree);
+
+    std::function<void(QTreeWidgetItem*)> updateItem = [&](QTreeWidgetItem* item) {
+        if (!item) {
+            return;
+        }
+        switch (itemKind(item)) {
+            case ModFolderItemKind::All:
+                item->setText(2, QString::number(m_model->size()));
+                break;
+            case ModFolderItemKind::Pool:
+                item->setText(2, QString::number(poolCount));
+                break;
+            case ModFolderItemKind::Folder: {
+                const auto id = itemFolderId(item);
+                const auto stat = stats.value(id);
+                Qt::CheckState checkState = Qt::Checked;
+                if (stat.total > 0 && stat.enabled == 0) {
+                    checkState = Qt::Unchecked;
+                } else if (stat.total > 0 && stat.enabled < stat.total) {
+                    checkState = Qt::PartiallyChecked;
+                }
+                item->setCheckState(0, checkState);
+                item->setData(0, ModFolderItemRoles::PreviousCheckState, static_cast<int>(checkState));
+                item->setText(2, QString::number(stat.total));
+                if (stat.total > 0 && stat.enabled == 0) {
+                    QFont font = item->font(1);
+                    font.setStrikeOut(true);
+                    item->setFont(1, font);
+                    item->setForeground(1, disabledTextColor);
+                } else {
+                    item->setData(1, Qt::FontRole, QVariant());
+                    item->setData(1, Qt::ForegroundRole, QVariant());
+                }
+                break;
+            }
+        }
+        for (int i = 0; i < item->childCount(); ++i) {
+            updateItem(item->child(i));
+        }
+    };
+    for (int i = 0; i < m_folderTree->topLevelItemCount(); ++i) {
+        updateItem(m_folderTree->topLevelItem(i));
+    }
+    m_refreshingFolders = false;
+}
 
 void ModFolderPage::refreshFolders()
 {
