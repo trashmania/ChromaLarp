@@ -135,16 +135,17 @@ void ExportInstanceDialog::doExport()
 {
     auto name = FS::RemoveInvalidFilenameChars(m_instance->name());
 
+    QString selectedFilter;
     QString output = QFileDialog::getSaveFileName(this, tr("Export %1").arg(m_instance->name()),
                                                   FS::PathCombine(QDir::homePath(), name + ".larp"),
-                                                  tr("ChromaLarp pack (*.larp)") + ";;" + tr("Zip archive (*.zip)"), nullptr);
+                                                  tr("ChromaLarp pack (*.larp)") + ";;" + tr("Zip archive (*.zip)"), &selectedFilter);
     if (output.isEmpty()) {
         QDialog::done(QDialog::Rejected);
         return;
     }
     if (!output.endsWith(QLatin1String(".larp"), Qt::CaseInsensitive) &&
         !output.endsWith(QLatin1String(".zip"), Qt::CaseInsensitive)) {
-        output += QLatin1String(".larp");
+        output += selectedFilter.contains(QLatin1String("*.zip")) ? QLatin1String(".zip") : QLatin1String(".larp");
     }
 
     SaveIcon(m_instance);
