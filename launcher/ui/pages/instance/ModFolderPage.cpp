@@ -61,6 +61,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPainter>
 #include <QPalette>
 #include <QPushButton>
 #include <QShortcut>
@@ -308,9 +309,9 @@ bool ModFolderTreeWidget::folderDropTarget(QTreeWidgetItem* item, QString* newPa
     return false;
 }
 
-void ModFolderTreeWidget::setDropTarget(QTreeWidgetItem* item)
+void ModFolderTreeWidget::setDropTarget(QTreeWidgetItem* item, DropPlacement placement)
 {
-    if (m_dropTarget == item) {
+    if (m_dropTarget == item && m_dropPlacement == placement) {
         return;
     }
     QSignalBlocker blocker(this);
@@ -324,12 +325,58 @@ void ModFolderTreeWidget::setDropTarget(QTreeWidgetItem* item)
     };
     clear(m_dropTarget);
     m_dropTarget = item;
-    if (m_dropTarget) {
+    m_dropPlacement = placement;
+    if (m_dropTarget && m_dropPlacement == DropPlacement::On) {
         QColor highlight = palette().color(QPalette::Highlight);
         highlight.setAlpha(90);
         for (int column = 0; column < 3; ++column) {
             m_dropTarget->setBackground(column, highlight);
         }
+    }
+    viewport()->update();
+}
+
+ModFolderTreeWidget::DropPlacement ModFolderTreeWidget::dropPlacementFor(QTreeWidgetItem* item, const QPoint& pos) const
+{
+    if (!item || itemKind(item) != ModFolderItemKind::Folder) {
+        return DropPlacement::On;
+    }
+    const QRect rect = visualItemRect(item);
+    if (!rect.isValid()) {
+        return DropPlacement::On;
+    }
+    const int edge = qBound(4, rect.height() / 4, 10);
+    if (pos.y() < rect.top() + edge) {
+        return DropPlacement::Above;
+    }
+    if (pos.y() > rect.bottom() - edge) {
+        return DropPlacement::Below;
+    }
+    return DropPlacement::On;
+}
+
+void ModFolderTreeWidget::paintEvent(QPaintEvent* event)
+{
+    QTreeWidget::paintEvent(event);
+    if (!m_dropTarget || m_dropPlacement == DropPlacement::On) {
+        return;
+    }
+    const QRect rect = visualItemRect(m_dropTarget);
+    if (!rect.isValid()) {
+        return;
+    }
+    QPainter painter(viewport());
+    QColor color = palette().color(QPalette::Highlight);
+    painter.setPen(QPen(color, 2));
+    const int y = m_dropPlacement == DropPlacement::Above ? rect.top() : rect.bottom();
+    painter.drawLine(0, y, viewport()->width(), y);
+    painter.setBrush(color);
+    painter.setPen(Qt::NoPen);
+    const int x = qMax(0, rect.left() - 2);
+    if (m_dropPlacement == DropPlacement::Above) {
+        painter.drawPolygon(QPolygon({ QPoint(x, y), QPoint(x + 7, y - 4), QPoint(x + 7, y + 4) }));
+    } else {
+        painter.drawPolygon(QPolygon({ QPoint(x, y), QPoint(x + 7, y - 4), QPoint(x + 7, y + 4) }));
     }
 }
 
@@ -379,6 +426,19 @@ void ModFolderTreeWidget::dragMoveEvent(QDragMoveEvent* event)
 
     if (mime->hasFormat(ModFolderPageMime::FolderId)) {
         const auto folderId = QString::fromUtf8(mime->data(ModFolderPageMime::FolderId)).trimmed();
+        const auto placement = dropPlacementFor(item, event->position().toPoint());
+        if (placement != DropPlacement::On) {
+            const auto targetId = folderIdForItem(item);
+            if (folderId.isEmpty() || targetId.isEmpty() || targetId == folderId ||
+                !m_page->canReorderFolder(folderId, targetId)) {
+                event->ignore();
+                setDropTarget(nullptr);
+                return;
+            }
+            event->acceptProposedAction();
+            setDropTarget(item, placement);
+            return;
+        }
         QString newParentId;
         if (folderId.isEmpty() || !folderDropTarget(item, &newParentId) || !m_page->canMoveFolder(folderId, newParentId)) {
             event->ignore();
@@ -416,6 +476,20 @@ void ModFolderTreeWidget::dropEvent(QDropEvent* event)
 
     if (mime->hasFormat(ModFolderPageMime::FolderId)) {
         const auto folderId = QString::fromUtf8(mime->data(ModFolderPageMime::FolderId)).trimmed();
+        const auto placement = dropPlacementFor(item, event->position().toPoint());
+        if (placement != DropPlacement::On) {
+            const auto targetId = folderIdForItem(item);
+            if (folderId.isEmpty() || targetId.isEmpty() || targetId == folderId) {
+                event->ignore();
+                return;
+            }
+            if (m_page->handleFolderReorder(folderId, targetId, placement == DropPlacement::Below)) {
+                event->acceptProposedAction();
+            } else {
+                event->ignore();
+            }
+            return;
+        }
         QString newParentId;
         if (folderId.isEmpty() || !folderDropTarget(item, &newParentId) || !m_page->canMoveFolder(folderId, newParentId)) {
             event->ignore();
@@ -1107,6 +1181,48 @@ bool ModFolderPage::handleFolderDrop(const QString& folderId, const QString& new
         return false;
     }
     QString current = newParentId;
+    while (!current.isEmpty() && m_organization->hasFolder(current)) {
+        m_expandedFolderIds.insert(current);
+        current = m_organization->folder(current)->parentId;
+    }
+    refreshFolders();
+    updateScopeFolderIds();
+    applyScopeFilter();
+    updateScopeUi();
+    updateCounts();
+    updateActions();
+    return true;
+}
+
+bool ModFolderPage::canReorderFolder(const QString& folderId, const QString& targetFolderId) const
+{
+    if (!m_foldersEnabled || !m_organization || folderId.isEmpty() || targetFolderId.isEmpty() || folderId == targetFolderId) {
+        return false;
+    }
+    if (!m_organization->hasFolder(folderId) || !m_organization->hasFolder(targetFolderId)) {
+        return false;
+    }
+    const auto* target = m_organization->folder(targetFolderId);
+    if (target == nullptr) {
+        return false;
+    }
+    const QString newParentId = target->parentId;
+    if (newParentId == folderId || m_organization->isDescendant(newParentId, folderId)) {
+        return false;
+    }
+    return true;
+}
+
+bool ModFolderPage::handleFolderReorder(const QString& folderId, const QString& targetFolderId, bool below)
+{
+    if (!canReorderFolder(folderId, targetFolderId)) {
+        return false;
+    }
+    if (!m_organization->moveFolderRelative(folderId, targetFolderId, below)) {
+        return false;
+    }
+    const auto* target = m_organization->folder(targetFolderId);
+    QString current = target ? target->parentId : QString();
     while (!current.isEmpty() && m_organization->hasFolder(current)) {
         m_expandedFolderIds.insert(current);
         current = m_organization->folder(current)->parentId;

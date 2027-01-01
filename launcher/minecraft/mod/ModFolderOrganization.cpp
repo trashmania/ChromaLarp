@@ -314,7 +314,49 @@ bool ModFolderOrganization::moveFolder(const QString& id, const QString& newPare
     if (target->parentId == newParentId) {
         return false;
     }
-    target->parentId = newParentId;
+    // Move the entry to the end of the global list so it also becomes the last
+    // child of the new parent (the list order is the persisted sibling order).
+    ModFolder moved = *target;
+    moved.parentId = newParentId;
+    m_folders.removeIf([&id](const ModFolder& folder) { return folder.id == id; });
+    m_folders.append(std::move(moved));
+    save();
+    return true;
+}
+
+bool ModFolderOrganization::moveFolderRelative(const QString& id, const QString& targetId, bool below)
+{
+    if (id.isEmpty() || targetId.isEmpty() || id == targetId) {
+        return false;
+    }
+    const auto* moving = folder(id);
+    const auto* target = folder(targetId);
+    if (moving == nullptr || target == nullptr) {
+        return false;
+    }
+    const QString newParentId = target->parentId;
+    if (!newParentId.isEmpty() && !hasFolder(newParentId)) {
+        return false;
+    }
+    if (newParentId == id || isDescendant(newParentId, id)) {
+        return false;
+    }
+
+    ModFolder moved = *moving;
+    moved.parentId = newParentId;
+    m_folders.removeIf([&id](const ModFolder& folder) { return folder.id == id; });
+
+    int targetIndex = -1;
+    for (int i = 0; i < m_folders.size(); ++i) {
+        if (m_folders.at(i).id == targetId) {
+            targetIndex = i;
+            break;
+        }
+    }
+    if (targetIndex < 0) {
+        return false;
+    }
+    m_folders.insert(below ? targetIndex + 1 : targetIndex, std::move(moved));
     save();
     return true;
 }
