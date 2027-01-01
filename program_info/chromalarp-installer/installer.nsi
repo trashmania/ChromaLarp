@@ -9,7 +9,7 @@
 !pragma warning disable 8000
 
 !define APP_NAME "ChromaLarp"
-!define APP_VERSION "12.0.0"
+!define APP_VERSION "12.0.6"
 !define APP_EXE "chromalarp.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ChromaLarp"
 !define UNINST_ROOT "Software\ChromaLarp"
